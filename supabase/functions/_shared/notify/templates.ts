@@ -336,7 +336,7 @@ const TEMPLATES: Record<Evento, (d: any) => Render> = {
          <li>o seu acesso de responsável, com o login <b>${esc(d.email)}</b>.</li>
        </ul>
        Quem vende é a CafeWorking: o cliente contrata pelo site ou pelo app, o pagamento é dividido
-       automaticamente e você recebe ${esc(d.percentual || "75")}% de cada cobrança paga${d.garantia ? `, com ${esc(d.garantia)}% do seu repasse retido como garantia` : ""}.
+       automaticamente e você recebe ${esc(d.percentual || "80")}% de cada cobrança paga${d.garantia ? `, com ${esc(d.garantia)}% do seu repasse retido como garantia` : ""}.
        Você acompanha tudo em <b>Financeiro · Meus repasses</b>.
        <br><br><b>Antes de a unidade começar a vender, ainda falta:</b>
        <ul style="margin:10px 0;padding-left:20px">

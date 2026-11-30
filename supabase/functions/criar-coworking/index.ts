@@ -66,7 +66,7 @@ Deno.serve(async (req) => {
       tipoPessoa: body.tipo_pessoa, nomeFantasia: body.nome_fantasia, responsavel: body.responsavel,
       endereco: body.endereco_conta ?? body.endereco, cidade: body.cidade, observacoes: body.observacoes,
       ...(body.tipo ? {
-        tipo: body.tipo, parceiroPercentual: body.parceiro_percentual ?? 75, garantiaPercentual: body.garantia_percentual ?? 10,
+        tipo: body.tipo, parceiroPercentual: body.parceiro_percentual ?? 80, garantiaPercentual: body.garantia_percentual ?? 10,
         asaasWalletId: body.asaas_wallet_id ?? "", parceiroStatus: body.parceiro_status ?? "", emailsAviso: body.emails_aviso ?? [],
       } : {}),
     });

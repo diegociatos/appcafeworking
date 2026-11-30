@@ -4,10 +4,14 @@
 // Toda cobrança de unidade de conta parceira sai da conta Asaas da CafeWorking
 // com split para a carteira do parceiro:
 //
-//   parte do parceiro   = parceiro_pct do bruto            (75%)
-//   garantia retida     = garantia_pct da parte do parceiro (10% de 75 = 7,5%)
-//   repasse imediato    = parte do parceiro − garantia      (67,5%) → split
-//   parte da CafeWorking = bruto − parte do parceiro        (25%)   → nota da CafeWorking
+//   parte do parceiro   = parceiro_pct do bruto            (80%)
+//   garantia retida     = garantia_pct da parte do parceiro (10% de 80 = 8%)
+//   repasse imediato    = parte do parceiro − garantia      (72%)   → split
+//   parte da CafeWorking = bruto − parte do parceiro        (20%)   → nota da CafeWorking
+//
+// A parte da CafeWorking é a Taxa de Parceria BASE (20% = faixa cheia). A tabela
+// progressiva (20/15/13) é fechada por acerto mensal (src/lib/taxaParceria.js),
+// sempre a crédito do parceiro, descontado no repasse seguinte.
 //
 // Os valores são calculados em centavos inteiros para fechar sempre:
 // bruto = parceiro + cafeworking e parceiro = garantia + repasse (o banco
@@ -19,7 +23,7 @@
 export const STATUS_PARCEIRO = ["em_analise", "ativo", "suspenso", "encerrado"] as const;
 export type StatusParceiro = typeof STATUS_PARCEIRO[number];
 
-export const PARCEIRO_PERCENTUAL_PADRAO = 75;
+export const PARCEIRO_PERCENTUAL_PADRAO = 80;
 export const GARANTIA_PERCENTUAL_PADRAO = 10;
 
 /** Colunas de contas que decidem a venda. */
@@ -74,7 +78,7 @@ const numero = (v: unknown): number => (v === null || v === undefined || v === "
 const pctParceiroValido = (n: number) => Number.isFinite(n) && n > 0 && n < 100;
 const pctGarantiaValido = (n: number) => Number.isFinite(n) && n >= 0 && n < 100;
 
-/** Parte imediata do parceiro no split, em % do valor: 75 × (1 − 10/100) = 67,5. Até 4 casas. */
+/** Parte imediata do parceiro no split, em % do valor: 80 × (1 − 10/100) = 72. Até 4 casas. */
 export function percentualImediato(parceiroPct: number, garantiaPct: number): number {
   const p = Number(parceiroPct), g = Number(garantiaPct);
   if (!pctParceiroValido(p) || !pctGarantiaValido(g)) throw new Error("PERCENTUAL_INVALIDO");

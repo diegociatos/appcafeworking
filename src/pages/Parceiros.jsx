@@ -461,8 +461,9 @@ function AcertoTaxaParceria({ indicadores }) {
         </table>
         <div style={{ fontSize: 11.5, color: C.text4, marginTop: 10, lineHeight: 1.5 }}>
           Taxa de Parceria progressiva: 20% até R$ 6.000, 15% de R$ 6.000 a R$ 20.000, 13% acima — somadas por faixa, sobre o recebido no mês (caixa).
-          O split do Asaas retém um percentual fixo por cobrança; o <b>acerto</b> = o que já foi retido − a taxa progressiva devida.
-          <b> Crédito ao parceiro</b> = a Café reteve a mais e devolve; <b>débito</b> = reteve a menos. Liquidação feita manualmente no repasse seguinte.
+          O split do Asaas retém a Taxa base de <b>20%</b> por cobrança; o <b>acerto</b> = o que já foi retido − a taxa progressiva devida.
+          Como a base é a faixa cheia, o acerto é sempre <b>crédito ao parceiro</b> (a Café reteve a mais e devolve).
+          Liquidação por <b>desconto/crédito no próximo repasse</b>.
         </div>
       </Card>
     </div>

@@ -8,7 +8,7 @@
 //   { acao: "recusar",  candidatura_id, motivo }    → { ok }  (e-mail ao candidato)
 //
 // Aprovar, em ordem, com service_role (docs/PARCEIROS.md, fase 2):
-//   1. conta tipo 'parceiro', 75/10, situação 'em_analise', avisos no e-mail
+//   1. conta tipo 'parceiro', 80/10, situação 'em_analise', avisos no e-mail
 //      do responsável;
 //   2. unidade "CafeWorking <Cidade>" com o endereço da candidatura — o gatilho
 //      da fase 1 copia a tabela nacional; a função aplicar_planos_modelo é
