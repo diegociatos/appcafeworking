@@ -39,6 +39,7 @@ export default function Parceiros({ go }) {
   const { franqueados, unidades, salasDe } = useStore();
   const [candidaturas, setCandidaturas] = useState([]);
   const [indicadores, setIndicadores] = useState([]);
+  const [acertoAnterior, setAcertoAnterior] = useState([]);
   const [atrasos, setAtrasos] = useState([]);
   const [docsPorUnidade, setDocsPorUnidade] = useState({});
   const [contratoParceria, setContratoParceria] = useState(null);
@@ -54,16 +55,18 @@ export default function Parceiros({ go }) {
     if (!parceirosApi.configured) { setCarregando(false); return; }
     setCarregando(true); setErro("");
     try {
-      const [lista, kpis, fora, contrato] = await Promise.all([
+      const [lista, kpis, fora, contrato, acerto] = await Promise.all([
         parceirosApi.candidaturas(),
         parceirosApi.indicadores(),
         parceirosApi.foraDoPrazo(null),
         parceirosApi.contratoParceriaPublicado().catch(() => null),
+        parceirosApi.acertoMesAnterior().catch(() => []),
       ]);
       setCandidaturas(lista);
       setIndicadores(kpis);
       setAtrasos(fora);
       setContratoParceria(contrato);
+      setAcertoAnterior(acerto);
       setDocsPorUnidade(await parceirosApi.documentosPorUnidade(lista.map((c) => c.unidadeId)).catch(() => ({})));
     } catch (e) {
       setErro(mensagemDe(e));
@@ -209,7 +212,7 @@ export default function Parceiros({ go }) {
         ))
       )}
 
-      <IndicadoresDaRede indicadores={indicadores} atrasos={atrasos} carregando={carregando} />
+      <IndicadoresDaRede indicadores={indicadores} acertoAnterior={acertoAnterior} atrasos={atrasos} carregando={carregando} />
 
       {recusa && (
         <Modal title="Recusar candidatura" onClose={() => !trabalhando && setRecusa(null)}>
@@ -394,83 +397,113 @@ function Linha({ rotulo, valor }) {
   );
 }
 
-function AcertoTaxaParceria({ indicadores }) {
-  const linhas = useMemo(() => {
-    return (indicadores || [])
-      .filter((i) => Number(i.receitaMes) > 0)
-      .map((i) => {
-        const retido = Math.round(((i.receitaMes || 0) - (i.parteParceiroMes || 0)) * 100) / 100;
-        const a = acertoParceria(i.receitaMes, retido);
-        const efetiva = i.receitaMes > 0 ? a.devido / i.receitaMes : 0;
-        return { contaId: i.contaId, conta: i.conta, ...a, efetiva };
-      });
-  }, [indicadores]);
+const calcLinhasAcerto = (rows) => (rows || [])
+  .filter((i) => Number(i.receitaMes) > 0)
+  .map((i) => {
+    const retido = Math.round(((i.receitaMes || 0) - (i.parteParceiroMes || 0)) * 100) / 100;
+    const a = acertoParceria(i.receitaMes, retido);
+    const efetiva = i.receitaMes > 0 ? a.devido / i.receitaMes : 0;
+    return { contaId: i.contaId, conta: i.conta, ...a, efetiva };
+  });
 
-  if (linhas.length === 0) return null;
+function TabelaAcerto({ linhas }) {
   const totalAcerto = Math.round(linhas.reduce((s, l) => s + l.acerto, 0) * 100) / 100;
   const pctBR = (n) => (Number(n) * 100).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%";
   const col = { padding: "8px 10px", fontSize: 13, borderBottom: `1px solid ${C.border2}` };
   const num = { ...col, textAlign: "right", fontVariantNumeric: "tabular-nums" };
+  return (
+    <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 760 }}>
+      <thead>
+        <tr style={{ textAlign: "left", fontSize: 12, color: C.text3 }}>
+          <th style={col}>Parceiro</th>
+          <th style={num}>Receita do mês</th>
+          <th style={num}>Já retido (Café)</th>
+          <th style={num}>Taxa devida (progressiva)</th>
+          <th style={num}>Efetiva</th>
+          <th style={num}>Acerto</th>
+        </tr>
+      </thead>
+      <tbody>
+        {linhas.map((l) => (
+          <tr key={l.contaId}>
+            <td style={col}><b>{l.conta}</b></td>
+            <td style={num}>{fmt(l.receita)}</td>
+            <td style={num}>{fmt(l.retido)}</td>
+            <td style={{ ...num, color: C.cafe }}>{fmt(l.devido)}</td>
+            <td style={{ ...num, color: C.text3 }}>{pctBR(l.efetiva)}</td>
+            <td style={{ ...num, fontWeight: 700, color: l.acerto > 0 ? C.green : l.acerto < 0 ? C.red : C.text3 }}>
+              {l.acerto === 0 ? "—" : (l.acerto > 0 ? "+" : "") + fmt(l.acerto)}
+              <div style={{ fontSize: 10.5, fontWeight: 500, color: C.text4 }}>
+                {l.acerto > 0 ? "crédito ao parceiro" : l.acerto < 0 ? "débito do parceiro" : "em dia"}
+              </div>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+      {linhas.length > 1 && (
+        <tfoot>
+          <tr>
+            <td style={{ ...col, fontWeight: 700 }}>Total da rede</td>
+            <td style={num}></td><td style={num}></td><td style={num}></td><td style={num}></td>
+            <td style={{ ...num, fontWeight: 700, color: totalAcerto > 0 ? C.green : totalAcerto < 0 ? C.red : C.text3 }}>
+              {totalAcerto === 0 ? "—" : (totalAcerto > 0 ? "+" : "") + fmt(totalAcerto)}
+            </td>
+          </tr>
+        </tfoot>
+      )}
+    </table>
+  );
+}
+
+function AcertoTaxaParceria({ indicadores, acertoAnterior }) {
+  const linhasAnterior = useMemo(() => calcLinhasAcerto(acertoAnterior), [acertoAnterior]);
+  const linhasCorrente = useMemo(() => calcLinhasAcerto(indicadores), [indicadores]);
+  if (linhasAnterior.length === 0 && linhasCorrente.length === 0) return null;
+
+  const agora = new Date();
+  const mesAnterior = new Date(agora.getFullYear(), agora.getMonth() - 1, 1)
+    .toLocaleDateString("pt-BR", { month: "long", year: "numeric", timeZone: "America/Sao_Paulo" });
 
   return (
     <div style={{ marginTop: 24 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
-        <Handshake size={18} color={C.cafe} />
-        <span style={{ fontFamily: serif, fontSize: 20 }}>Acerto da Taxa de Parceria — mês corrente</span>
-      </div>
-      <Card style={{ overflowX: "auto" }}>
-        <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 760 }}>
-          <thead>
-            <tr style={{ textAlign: "left", fontSize: 12, color: C.text3 }}>
-              <th style={col}>Parceiro</th>
-              <th style={num}>Receita do mês</th>
-              <th style={num}>Já retido (Café)</th>
-              <th style={num}>Taxa devida (progressiva)</th>
-              <th style={num}>Efetiva</th>
-              <th style={num}>Acerto</th>
-            </tr>
-          </thead>
-          <tbody>
-            {linhas.map((l) => (
-              <tr key={l.contaId}>
-                <td style={col}><b>{l.conta}</b></td>
-                <td style={num}>{fmt(l.receita)}</td>
-                <td style={num}>{fmt(l.retido)}</td>
-                <td style={{ ...num, color: C.cafe }}>{fmt(l.devido)}</td>
-                <td style={{ ...num, color: C.text3 }}>{pctBR(l.efetiva)}</td>
-                <td style={{ ...num, fontWeight: 700, color: l.acerto > 0 ? C.green : l.acerto < 0 ? C.red : C.text3 }}>
-                  {l.acerto === 0 ? "—" : (l.acerto > 0 ? "+" : "") + fmt(l.acerto)}
-                  <div style={{ fontSize: 10.5, fontWeight: 500, color: C.text4 }}>
-                    {l.acerto > 0 ? "crédito ao parceiro" : l.acerto < 0 ? "débito do parceiro" : "em dia"}
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-          {linhas.length > 1 && (
-            <tfoot>
-              <tr>
-                <td style={{ ...col, fontWeight: 700 }}>Total da rede</td>
-                <td style={num}></td><td style={num}></td><td style={num}></td><td style={num}></td>
-                <td style={{ ...num, fontWeight: 700, color: totalAcerto > 0 ? C.green : totalAcerto < 0 ? C.red : C.text3 }}>
-                  {totalAcerto === 0 ? "—" : (totalAcerto > 0 ? "+" : "") + fmt(totalAcerto)}
-                </td>
-              </tr>
-            </tfoot>
-          )}
-        </table>
-        <div style={{ fontSize: 11.5, color: C.text4, marginTop: 10, lineHeight: 1.5 }}>
-          Taxa de Parceria progressiva: 20% até R$ 6.000, 15% de R$ 6.000 a R$ 20.000, 13% acima — somadas por faixa, sobre o recebido no mês (caixa).
-          O split do Asaas retém a Taxa base de <b>20%</b> por cobrança; o <b>acerto</b> = o que já foi retido − a taxa progressiva devida.
-          Como a base é a faixa cheia, o acerto é sempre <b>crédito ao parceiro</b> (a Café reteve a mais e devolve).
-          Liquidação por <b>desconto/crédito no próximo repasse</b>.
-        </div>
-      </Card>
+      {linhasAnterior.length > 0 && (
+        <>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
+            <Handshake size={18} color={C.cafe} />
+            <span style={{ fontFamily: serif, fontSize: 20 }}>Acerto a aplicar neste repasse</span>
+            <Badge color={C.green}>{mesAnterior}</Badge>
+          </div>
+          <Card style={{ overflowX: "auto", borderLeft: `3px solid ${C.green}`, marginBottom: 20 }}>
+            <TabelaAcerto linhas={linhasAnterior} />
+            <div style={{ fontSize: 11.5, color: C.text4, marginTop: 10, lineHeight: 1.5 }}>
+              Mês fechado ({mesAnterior}). Este é o valor a <b>descontar/creditar no repasse deste mês</b>: o split reteve a Taxa base de 20%
+              e a tabela progressiva (20/15/13) resultou em menos, então a diferença volta ao parceiro.
+            </div>
+          </Card>
+        </>
+      )}
+
+      {linhasCorrente.length > 0 && (
+        <>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
+            <Handshake size={18} color={C.text3} />
+            <span style={{ fontFamily: serif, fontSize: 20 }}>Prévia do mês corrente</span>
+          </div>
+          <Card style={{ overflowX: "auto" }}>
+            <TabelaAcerto linhas={linhasCorrente} />
+            <div style={{ fontSize: 11.5, color: C.text4, marginTop: 10, lineHeight: 1.5 }}>
+              Parcial do mês em curso (ainda recebendo). Taxa de Parceria progressiva: 20% até R$ 6.000, 15% de R$ 6.000 a R$ 20.000, 13% acima —
+              somadas por faixa, sobre o recebido no mês (caixa). O split retém a base de <b>20%</b>; o <b>acerto</b> = retido − taxa progressiva devida,
+              sempre a <b>crédito do parceiro</b>, liquidado por desconto no próximo repasse. Fecha no fim do mês e migra para o bloco de cima.
+            </div>
+          </Card>
+        </>
+      )}
     </div>
   );
 }
 
-function IndicadoresDaRede({ indicadores, atrasos, carregando }) {
+function IndicadoresDaRede({ indicadores, acertoAnterior, atrasos, carregando }) {
   if (carregando) return null;
   const col = { padding: "8px 10px", fontSize: 13, borderBottom: `1px solid ${C.border2}` };
   const num = { ...col, textAlign: "right", fontVariantNumeric: "tabular-nums" };
@@ -525,7 +558,7 @@ function IndicadoresDaRede({ indicadores, atrasos, carregando }) {
         </Card>
       )}
 
-      <AcertoTaxaParceria indicadores={indicadores} />
+      <AcertoTaxaParceria indicadores={indicadores} acertoAnterior={acertoAnterior} />
 
       {atrasos.length > 0 && (
         <Card style={{ borderLeft: `3px solid ${C.red}` }}>

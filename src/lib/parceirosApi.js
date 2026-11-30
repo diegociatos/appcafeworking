@@ -181,6 +181,18 @@ export const parceirosApi = {
     return rows.map(mapIndicador);
   },
 
+  /** Receita e parte do parceiro do mês civil anterior (acerto a aplicar no repasse atual). */
+  async acertoMesAnterior() {
+    const rows = (await rest("rpc/parceiro_acerto_mes_anterior", { method: "POST", body: {} })) || [];
+    return rows.map((r) => ({
+      contaId: r.conta_id,
+      conta: r.nome,
+      parceiroStatus: r.parceiro_status || "",
+      receitaMes: Number(r.receita_mes || 0),
+      parteParceiroMes: Number(r.parte_parceiro_mes || 0),
+    }));
+  },
+
   /** Sem unidade: a rede toda (admin). Com unidade: a equipe da unidade também lê. */
   async foraDoPrazo(unidadeId = null) {
     const rows = (await rest("rpc/correspondencias_fora_prazo", {
