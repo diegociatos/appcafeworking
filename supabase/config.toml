@@ -8,6 +8,8 @@ project_id = "lmgbysfrbtgqzbtouzft"
 
 [functions.asaas-webhook]
 verify_jwt = false
+[functions.d4sign-webhook]
+verify_jwt = false
 [functions.iniciar-assinatura]
 verify_jwt = false
 [functions.reparar-reserva]
