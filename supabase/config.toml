@@ -34,6 +34,8 @@ verify_jwt = false
 verify_jwt = false
 [functions.convidar-cliente]
 verify_jwt = false
+[functions.convidar-coacesso]
+verify_jwt = false
 [functions.aberturas]
 verify_jwt = false
 [functions.rotina-diaria]
