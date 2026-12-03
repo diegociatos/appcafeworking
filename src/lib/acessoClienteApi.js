@@ -33,6 +33,23 @@ async function post(caminho, corpo, contexto) {
   return data;
 }
 
+async function get(caminho, contexto) {
+  if (!supabaseConfigured) throw new Error(MSG.demo);
+  const t = await getAccessToken();
+  if (!t) throw new Error(MSG.sessao);
+  let res;
+  try {
+    res = await fetch(`${URL_SUPA}${caminho}`, {
+      headers: { apikey: ANON, authorization: `Bearer ${t}` },
+    });
+  } catch (e) {
+    throw erroDeRede(e, contexto);
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw erroDaResposta(res.status, data || {}, contexto);
+  return data;
+}
+
 export const acessoClienteApi = {
   configured: supabaseConfigured,
 
@@ -49,6 +66,18 @@ export const acessoClienteApi = {
   },
 
   convidar: (clienteId) => post("/functions/v1/convidar-cliente", { cliente_id: clienteId }, "convidar-cliente"),
+
+  /** E-mails com co-acesso (login) ao cliente: [{ login_email, ativo, criado_em, revogado_em }]. */
+  coacessos: (clienteId) => get(
+    `/rest/v1/cliente_logins?cliente_id=eq.${encodeURIComponent(clienteId)}&select=login_email,ativo,criado_em,revogado_em&order=criado_em.asc`,
+    "coacessos-cliente",
+  ),
+
+  /** Concede login a um e-mail extra (cria login + vínculo + mapeamento e manda o convite de senha). */
+  concederCoacesso: (clienteId, email) => post("/functions/v1/convidar-coacesso", { cliente_id: clienteId, email }, "convidar-coacesso"),
+
+  /** Revoga o login de um e-mail extra (mantém o login do Auth, tira a visão da conta). */
+  revogarCoacesso: (clienteId, email) => post("/functions/v1/convidar-coacesso", { cliente_id: clienteId, email, acao: "revogar" }, "convidar-coacesso"),
 };
 
 const chaveAcesso = (unidadeId, email) => `${unidadeId}|${String(email || "").trim().toLowerCase()}`;

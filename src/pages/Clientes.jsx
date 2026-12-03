@@ -260,7 +260,7 @@ export default function Clientes({ go }) {
 
       {editar && (
         <Modal title={editar.id ? "Editar cliente" : "Novo cliente"} onClose={() => setEditar(null)} maxWidth={460}>
-          <NovoClienteForm inicial={editar} unidades={unidades} planosDe={planosDe} onSalvar={async (dados) => { if (editar.id) await atualizarClienteConfirmado(editar.id, dados); else await criarClienteConfirmado(dados); setEditar(null); }} />
+          <NovoClienteForm inicial={editar} unidades={unidades} planosDe={planosDe} podeGerenciarAcesso={podeConvidar} onSalvar={async (dados) => { if (editar.id) await atualizarClienteConfirmado(editar.id, dados); else await criarClienteConfirmado(dados); setEditar(null); }} />
         </Modal>
       )}
 
@@ -369,7 +369,82 @@ function AcessoApp({ cli, acesso, podeConvidar, convite, onConvidar }) {
   );
 }
 
-function NovoClienteForm({ inicial = {}, unidades, planosDe, onSalvar }) {
+// E-mails extras com acesso de LOGIN à conta (co-acesso). Só aparece em cliente
+// já salvo e para quem pode gerenciar (admin/master/recepção). As ações batem na
+// Edge convidar-coacesso, que confere a permissão de novo.
+function CoacessoClienteSection({ clienteId, emailPrincipal }) {
+  const [lista, setLista] = useState(null); // null = carregando
+  const [erro, setErro] = useState("");
+  const [novo, setNovo] = useState("");
+  const [acao, setAcao] = useState(""); // e-mail em processamento
+  const [aviso, setAviso] = useState("");
+
+  const carregar = () => {
+    setErro("");
+    acessoClienteApi.coacessos(clienteId)
+      .then((r) => setLista(r || []))
+      .catch((e) => { setLista([]); setErro(mensagemDe(e) || "Não foi possível carregar os acessos."); });
+  };
+  useEffect(carregar, [clienteId]);
+
+  const conceder = async () => {
+    const email = novo.trim().toLowerCase();
+    if (!email || acao) return;
+    setAcao(email); setErro(""); setAviso("");
+    try {
+      await acessoClienteApi.concederCoacesso(clienteId, email);
+      setNovo(""); setAviso(`Convite de acesso enviado para ${email}.`);
+      carregar();
+    } catch (e) { setErro(mensagemDe(e) || "Não foi possível conceder o acesso."); }
+    finally { setAcao(""); }
+  };
+
+  const revogar = async (email) => {
+    if (acao) return;
+    setAcao(email); setErro(""); setAviso("");
+    try {
+      await acessoClienteApi.revogarCoacesso(clienteId, email);
+      carregar();
+    } catch (e) { setErro(mensagemDe(e) || "Não foi possível remover o acesso."); }
+    finally { setAcao(""); }
+  };
+
+  const ativos = (lista || []).filter((l) => l.ativo);
+  return (
+    <div>
+      {lista === null ? (
+        <div style={{ fontSize: 12, color: C.text4 }}>Carregando acessos…</div>
+      ) : ativos.length === 0 ? (
+        <div style={{ fontSize: 12, color: C.text4, marginBottom: 8 }}>Nenhum e-mail extra com acesso. O e-mail principal ({emailPrincipal || "—"}) acessa pela opção de convidar o cliente.</div>
+      ) : (
+        ativos.map((l) => (
+          <div key={l.login_email} style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 8 }}>
+            <Mail size={14} style={{ color: C.text4, flexShrink: 0 }} />
+            <span style={{ flex: 1, minWidth: 0, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis" }}>{l.login_email}</span>
+            <Btn variant="ghost" disabled={!!acao} aria-label={`Remover acesso de ${l.login_email}`} onClick={() => revogar(l.login_email)}>
+              {acao === l.login_email ? "…" : "Remover acesso"}
+            </Btn>
+          </div>
+        ))
+      )}
+      <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
+        <input type="email" value={novo} aria-label="Novo e-mail com acesso" placeholder="pessoa@email.com" style={{ ...inp, minWidth: 0 }}
+          onChange={(e) => setNovo(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); conceder(); } }} />
+        <Btn variant="ghost" disabled={!novo.trim() || !!acao} onClick={conceder}>
+          <Send size={14} /> {acao && acao === novo.trim().toLowerCase() ? "Enviando…" : "Dar acesso"}
+        </Btn>
+      </div>
+      <p style={{ fontSize: 12, color: C.text3, marginTop: 6 }}>
+        O e-mail recebe um convite para criar a senha e passa a ver a conta inteira (plano, faturas, boletos, notas, reservas, créditos e correspondências), igual ao e-mail principal. Remover o acesso tira essa visão na hora.
+      </p>
+      {aviso && <div role="status" style={{ fontSize: 12, marginTop: 6, color: C.green }}>{aviso}</div>}
+      {erro && <div role="alert" style={{ fontSize: 12, marginTop: 6, color: C.red }}>{erro}</div>}
+    </div>
+  );
+}
+
+function NovoClienteForm({ inicial = {}, unidades, planosDe, podeGerenciarAcesso = false, onSalvar }) {
   const [f, setF] = useState({
     nome: inicial.nome || "", cnpj: inicial.cnpj || "", plano: inicial.plano || "",
     vinculo: inicial.vinculo === "avulso" ? "avulso" : "contrato",
@@ -477,6 +552,11 @@ function NovoClienteForm({ inicial = {}, unidades, planosDe, onSalvar }) {
         <Btn variant="ghost" disabled={f.emailsAdicionais.length >= 10} onClick={() => setF({ ...f, emailsAdicionais: [...f.emailsAdicionais, ""] })}>+ Adicionar e-mail</Btn>
         <p style={{ fontSize: 12, color: C.text3, marginTop: 6 }}>Recebem cópias de cobranças, boletos e notas enviados pelo CafeWorking. Não recebem convites nem acesso à conta.</p>
       </Field>
+      {acessoClienteApi.configured && inicial.id && podeGerenciarAcesso && (
+        <Field label="E-mails com acesso ao sistema">
+          <CoacessoClienteSection clienteId={inicial.id} emailPrincipal={f.email} />
+        </Field>
+      )}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 2fr 0.8fr", gap: 12 }}>
         <Field label="CEP"><input value={f.cep} onChange={onCep} style={inp} placeholder="00000-000" inputMode="numeric" aria-label="CEP do cliente" /></Field>
         <Field label="Endereço"><input value={f.endereco} onChange={set("endereco")} style={inp} placeholder="Rua / Av." /></Field>
