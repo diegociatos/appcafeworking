@@ -1,0 +1,73 @@
+Assunto: CRM do Jurídico: Pendências para Resolver
+
+Olá, Grazi,
+
+Para concluir os ajustes pedidos no CRM, preciso que você resolva ou coordene os pontos abaixo.
+
+1. CADASTROS COM O MESMO CPF/CNPJ
+Para cada caso, informe qual é o documento correto. Se for o mesmo cliente cadastrado duas vezes, informe qual cadastro deve permanecer. Não é preciso apagar nada: faremos o ajuste depois da sua resposta.
+
+Parecem ser o mesmo cliente:
+- JOAQUIM FAUSTINO DA SILVA (um com 2 processos e outro sem processo)
+- L&R ETIQUETAS EIRELI / L&R ETIQUETAS EIRELI - LBC - LC2B
+- SIMPER INDÚSTRIA E COMÉRCIO LTDA / SIMPER INDUSTRIA E COMERCIO LIMITADA
+- YAGA SERVIÇOS MÉDICOS S/S LTDA ME / YAGA SERVICOS MEDICOS SS LTDA
+
+Nomes diferentes com o mesmo documento (confira qual está errado):
+- MARCELO DE CASTRO LIMA TEIXEIRA / CIBELE CRISTINA SANTOS RIBEIRO
+- ENGE PONTE SERVICE LTDA / ELMONT SERVICOS ELETRICOS LTDA
+- ESPÓLIO DE JOÃO BUENO DE CARVALHO / YASMIN TOFFANELO BUENO DE CARVALHO
+- RENAN PEREIRA NEGRINI / MERLOT, FORNO E VINHO LTDA
+
+2. CADASTROS COM DOCUMENTO PREENCHIDO SÓ COM ZEROS
+Informe o CPF/CNPJ correto de cada um:
+- JOSE APARECIDO ALVES FERREIRA
+- Floresta Empreendimentos LTDA
+- MARBELLA LOCACOES E SERVICOS LTDA
+- MERCIA MARY SANTOS RIBEIRO
+- MEU BEBE COMERCIO VAREJISTA EIRELI - EPP
+- DANIELE SALES NASCIMENTO
+- JOSE MOREIRA NETO
+- DINESIO FRANCO
+- DANIEL JOSE DE SOUSA
+- DANIELLE MELO DO ROSARIO
+- RM BABY STORE LTDA
+- BRENDA GUIMARÃES DA SILVA
+- TELECOMUNICACOES SANTA MARIA LTDA
+- ANDREIA ALVES DA SILVA
+- OTILIA LAGE BRANDAO GONCALVES
+- UCLECIA SANTANA DE SA SANTOS
+- BRUNA MADERS PINTO CASTRO
+- CIATOS LOGISTICA E TRANSPORTE DE CARGAS LTDA
+- BILL SPORT COMERCIO E INDUSTRIA LTDA
+- CARLOS EDUARDO CALDEIRA FERREIRA PINTO
+- SAMUEL RODRIGUES LEITE
+- DULCEMARA SILVA GARCIA
+- CAFEWORKING LTDA
+- JULIANA GRAZIELLE ROCHA
+- CAMILA ROCHA GARCIA
+- OSCAR DINIZ GONÇALVES
+- RAFAEL FELIPE DE SOUZA TAVARES
+- CARLOS ALBERTO VALADARES
+- JEFFERSON ROCHA GOMES
+- MANOELA CORTES
+- PIERRI HENRI LAUSSAC / PIERRE HENRI LAUSSAC JÚNIOR / DENISE LAUSSAC PORTA
+- RAMON GLAUBERT SEIXAS FRAGA
+
+3. NOVA EXPORTAÇÃO DO LEGAL ONE (com a Carol)
+A planilha enviada não bateu com os compromissos que estão no CRM. Precisamos de uma nova exportação em Excel:
+- situação: Cumprido e Cancelado;
+- data de início: a partir de 01/11/2026, sem data final;
+- sem filtrar pela data de criação;
+- com a coluna ID.
+
+4. DATA DE ASSINATURA DOS CONTRATOS
+Para os clientes que entraram a partir de 01/11/2026, envie a data de assinatura de cada contrato. Ela servirá de base para os prazos dos projetos.
+
+5. PRAZO DE 15 MINUTOS (antes de entrar no ar)
+- Definir quem acompanha a fila de atendimento durante o expediente.
+- Confirmar que a saudação e a mensagem de ausência automáticas do WhatsApp Business estão desligadas no celular do Jurídico.
+
+Pode me responder por item. Se algum ponto depender de outra pessoa, me avise quem ficará responsável.
+
+Obrigado.
