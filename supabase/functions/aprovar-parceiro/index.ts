@@ -31,7 +31,8 @@ import { adminClient } from "../_shared/supabaseAdmin.ts";
 import { APP_URL, avisarEquipe, usuarioDoReq } from "../_shared/assinaturas.ts";
 import { ipDaReq, registrarAuditoria } from "../_shared/audit.ts";
 import { getNotifProvider, renderTemplate } from "../_shared/notify/index.ts";
-import { contratoParceriaVigente, registrarAceite } from "../_shared/contratos.ts";
+import { type ContratoVigente, contratoParceriaVigente, registrarAceite } from "../_shared/contratos.ts";
+import { enviarContratoParaAssinatura } from "../_shared/parceiroContrato.ts";
 import { GARANTIA_PERCENTUAL_PADRAO, PARCEIRO_PERCENTUAL_PADRAO } from "../_shared/parceiros.ts";
 import {
   checklistDoParceiro, nomeDaUnidadeParceira, pendenciasDoParceiro, resumoDaCandidatura, rotuloServico,
@@ -283,11 +284,12 @@ Deno.serve(async (req) => {
     // 5) aceite do contrato de parceria (se houver texto publicado)
     let contratoPublicado = true;
     let aceiteId: string | null = cand.aceite_id || null;
+    let vigenteParceria: ContratoVigente | null = null;
     try {
-      const vigente = await contratoParceriaVigente(admin);
-      contratoPublicado = Boolean(vigente);
-      if (vigente && !aceiteId) {
-        aceiteId = await registrarAceite(admin, req, vigente, {
+      vigenteParceria = await contratoParceriaVigente(admin);
+      contratoPublicado = Boolean(vigenteParceria);
+      if (vigenteParceria && !aceiteId) {
+        aceiteId = await registrarAceite(admin, req, vigenteParceria, {
           unidade_id: unidade.id,
           cliente_nome: cand.responsavel,
           cliente_email: cand.email,
@@ -302,6 +304,29 @@ Deno.serve(async (req) => {
     } catch (e) {
       console.error("[aprovar-parceiro] aceite:", (e as Error).message);
       contratoPublicado = false;
+    }
+
+    // 5b) contrato para assinatura (D4Sign/gov.br) em SEGUNDO PLANO: gerar o PDF e
+    // falar com o D4Sign é lento e não pode segurar a resposta da aprovação (nem
+    // derrubá-la se falhar). Só dispara com texto vigente publicado; é idempotente.
+    if (vigenteParceria) {
+      const vig = vigenteParceria;
+      const enviarContrato = Promise.resolve()
+        .then(() => enviarContratoParaAssinatura(admin, vig, {
+          contaId: conta.id,
+          unidadeId: unidade.id,
+          escritorio: cand.escritorio,
+          documento: cand.documento,
+          responsavel: cand.responsavel,
+          email: cand.email,
+          cidade: cand.cidade,
+          unidadeNome: unidade.nome,
+          aceiteId,
+        }))
+        .catch((e) => console.error("[aprovar-parceiro] contrato D4Sign:", (e as Error).message));
+      const bg = (globalThis as { EdgeRuntime?: { waitUntil(p: Promise<unknown>): void } }).EdgeRuntime;
+      if (bg?.waitUntil) bg.waitUntil(enviarContrato);
+      else await enviarContrato;
     }
 
     // 6) kit do endereço e demais pendências (só o roteiro: o envio é em Unidades)
