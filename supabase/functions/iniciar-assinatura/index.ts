@@ -55,6 +55,17 @@ const JANELA_RETOMADA_MS = 48 * 3600_000;
 const BLOQUEIO = "876000h"; // ~100 anos
 const FORMAS = ["PIX", "BOLETO", "CREDIT_CARD"];
 
+// Reserva de day pass pelo site só a partir das 9h (horário de Brasília). Antes
+// disso o cliente fala no WhatsApp. Espelha a trava do site (contratar.js) como
+// defesa de servidor. Brasília é UTC-3 fixo; usa Intl para não depender do TZ do host.
+function antesDaAberturaBRT(): boolean {
+  const h = Number(
+    new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", hour12: false })
+      .format(new Date()),
+  ) % 24;
+  return h < 9;
+}
+
 // deno-lint-ignore no-explicit-any
 type Linha = Record<string, any>;
 
@@ -183,6 +194,12 @@ Deno.serve(async (req) => {
     // data futura, até ~90 dias. Guardada em pending_signups.data_uso.
     let dataUso: string | null = null;
     if (ehDayPass(plano)) {
+      if (origem === "site" && antesDaAberturaBRT()) {
+        return json({
+          error: "Reservas de day pass pelo site só a partir das 9h (horário de Brasília). Antes desse horário, fale com a gente no WhatsApp.",
+          codigo: "FORA_DO_HORARIO_RESERVA",
+        }, 409, req);
+      }
       const v = validarDataUso(body.data_uso);
       if (!v.ok) return json({ error: v.erro, codigo: "DATA_USO_OBRIGATORIA" }, 400, req);
       dataUso = v.data;
