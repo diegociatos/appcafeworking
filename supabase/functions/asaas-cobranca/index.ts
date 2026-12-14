@@ -23,7 +23,7 @@ import { dispatchNotificacao } from "../_shared/notify/index.ts";
 import { asaas, credenciaisAsaas } from "../_shared/asaas.ts";
 import { regraDaUnidade } from "../_shared/parceirosDb.ts";
 import { camposDaDivisao } from "../_shared/parceiros.ts";
-import { comSplit, emailValido } from "../_shared/venda.ts";
+import { comEncargosAtraso, comSplit, emailValido } from "../_shared/venda.ts";
 
 Deno.serve(async (req) => {
   const pre = handleOptions(req);
@@ -81,10 +81,11 @@ Deno.serve(async (req) => {
 
     // 2) cobrança (com split em unidade parceira)
     const venc = body.vencimento || new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10);
-    const pay = await asaas(cred, "/payments", "POST", comSplit({
+    // multa 2% + juros 1% a.m. depois do vencimento (cláusula 6.5 dos contratos)
+    const pay = await asaas(cred, "/payments", "POST", comSplit(comEncargosAtraso({
       customer: customer.id, billingType: tipo, value: valor,
       dueDate: venc, description: body.descricao || "Cobrança CafeWorking",
-    }, regra.parceiro && regra.ok ? regra.split : null));
+    }), regra.parceiro && regra.ok ? regra.split : null));
 
     // 3) PIX / boleto extras (best-effort)
     let pixPayload = "", linha = "";

@@ -300,7 +300,31 @@ export async function fetchNotasDb() {
   return (await getJson("notas_fiscais?select=*&order=created_at.desc")) || [];
 }
 export async function fetchCobrancasDb() {
-  return (await getJson("cobrancas?select=*&order=created_at.desc")) || [];
+  // PAGINADO como reservas: com as vendas pelo site a tabela passa de 1000 linhas e o corte do PostgREST esconderia as mais antigas
+  return await getJsonPaged("cobrancas", "select=*&order=created_at.desc,id");
+}
+
+/** Contatos de cobrança das cobranças do Asaas (Central de Cobranças). [] se a tabela ainda não existir. */
+export async function fetchCobrancaContatosDb() {
+  return await getJsonPaged("cobranca_contatos", "select=*&order=criado_em.asc,id");
+}
+
+/** Registra um contato/promessa numa cobrança do Asaas. Lança em falha (a tela mostra o erro). */
+export async function inserirCobrancaContatoDb({ unidadeId, cobrancaId, canal, obs, promessaAte, porNome }) {
+  if (!URL || !ANON) throw new Error("Backend não configurado.");
+  const token = await getAccessToken();
+  if (!token) throw new Error("Sessão indisponível");
+  const res = await fetch(`${URL}/rest/v1/cobranca_contatos`, {
+    method: "POST",
+    headers: { apikey: ANON, authorization: `Bearer ${token}`, "content-type": "application/json", Prefer: "return=representation" },
+    body: JSON.stringify({
+      unidade_id: unidadeId, cobranca_id: cobrancaId, canal, obs: obs || null,
+      promessa_ate: promessaAte || null, por_nome: porNome || null,
+    }),
+  });
+  if (!res.ok) throw new Error(`Não foi possível registrar o contato (${res.status}).`);
+  const rows = await res.json().catch(() => []);
+  return rows?.[0] || null;
 }
 export async function fetchReservasDb() {
   // PAGINADO (ver getJsonPaged): sem isto, com a tabela acima de ~1000 linhas o

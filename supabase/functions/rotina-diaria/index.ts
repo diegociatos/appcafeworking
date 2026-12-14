@@ -11,6 +11,10 @@
 // 4. Avisa o parceiro e a CafeWorking da correspondência que passou de 1 dia
 //    útil sem o cliente ser notificado (docs/PARCEIROS.md, fase 3)
 // 5. No último dia do mês, consolida os consumos da cafeteria em uma fatura.
+// 6. Régua de cobrança por e-mail (D-3, D0, D+1, D+7, D+15). Padrão: simulação.
+//    Liga com o secret REGUA_COBRANCA=ligada.
+// 7. Reconciliação com Asaas e Inter (pagamento que o webhook perdeu). Padrão:
+//    relatório. Corrige com o secret RECONCILIA_FINANCEIRO=aplicar.
 // Idempotente: rodar duas vezes no mesmo dia não repete aviso nem encerramento.
 // ============================================================================
 
@@ -22,6 +26,8 @@ import { emJanelaDeAvisoRenovacao, somarDias } from "../_shared/ciclo.ts";
 import { APP_URL, avisarCliente, avisarEquipe, encerrarAssinaturaAsaas, nomeDaUnidade } from "../_shared/assinaturas.ts";
 import { liberarSala } from "../_shared/disponibilidade.ts";
 import { avisarParceiro, linkParceiro } from "../_shared/parceirosDb.ts";
+import { executarRegua } from "../_shared/reguaCobrancaDb.ts";
+import { reconciliarFinanceiro } from "../_shared/reconciliacaoDb.ts";
 
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "Método não permitido" }, 405);
@@ -31,7 +37,10 @@ Deno.serve(async (req) => {
 
   const admin = adminClient();
   const hoje = hojeBRT();
-  const resumo = { avisos_renovacao: 0, encerradas: 0, reservas_liberadas: 0, correspondencias_atrasadas: 0, faturas_cafeteria: 0, erros: [] as string[] };
+  const resumo = {
+    avisos_renovacao: 0, encerradas: 0, reservas_liberadas: 0, correspondencias_atrasadas: 0, faturas_cafeteria: 0,
+    regua: null as Record<string, unknown> | null, reconciliacao: null as Record<string, unknown> | null, erros: [] as string[],
+  };
 
   // 1) aviso de renovação do anual
   try {
@@ -140,6 +149,42 @@ Deno.serve(async (req) => {
     for (const x of dados?.resultados || []) if (x.status === "erro") resumo.erros.push(`cafeteria ${x.cliente_id}: ${x.erro}`);
   } catch (e) {
     resumo.erros.push(`fechamento cafeteria: ${(e as Error).message}`);
+  }
+
+  // 6) régua de cobrança por e-mail (D-3, vence hoje, D+1, D+7, D+15).
+  //    Só envia com REGUA_COBRANCA=ligada; sem isso apenas conta (simulação).
+  try {
+    const r = await executarRegua(admin, hoje);
+    resumo.regua = { modo: r.modo, candidatas: r.candidatas, porEtapa: r.porEtapa, enviados: r.enviados, copias: r.copias, ignorados: r.ignorados, adiados: r.adiados };
+    resumo.erros.push(...r.erros);
+  } catch (e) {
+    resumo.erros.push(`régua de cobrança: ${(e as Error).message}`);
+  }
+
+  // 7) reconciliação com Asaas e Inter: acha pagamento que o webhook perdeu.
+  //    Só corrige com RECONCILIA_FINANCEIRO=aplicar; sem isso apenas relata.
+  try {
+    const r = await reconciliarFinanceiro(admin, hoje);
+    const achados = [...r.asaas.divergencias.map((d) => `Asaas ${d.referencia}: ${d.de} → ${d.para}${d.corrigido ? " (corrigido)" : ""}`),
+      ...r.boletos.divergencias.map((d) => `Boleto ${d.referencia}: ${d.de} → ${d.para}${d.corrigido ? " (corrigido)" : ""}`)];
+    resumo.reconciliacao = {
+      modo: r.modo, asaas_verificadas: r.asaas.verificados, boletos_verificados: r.boletos.verificados,
+      divergencias: achados.length, corrigidas: r.asaas.corrigidos + r.boletos.corrigidos,
+    };
+    resumo.erros.push(...r.asaas.erros.slice(0, 5), ...r.boletos.erros.slice(0, 5));
+    if (achados.length) {
+      await avisarEquipe(
+        r.modo === "aplicar" ? `Reconciliação financeira: ${achados.length} pagamento(s) acertado(s)` : `Reconciliação financeira: ${achados.length} divergência(s) com o banco`,
+        [
+          r.modo === "aplicar" ? "O banco mostra estes pagamentos/cancelamentos que o sistema não tinha recebido:" : "Modo relatório: nada foi alterado. O banco mostra estes pagamentos/cancelamentos que o sistema não recebeu:",
+          ...achados.slice(0, 20),
+          ...(achados.length > 20 ? [`… e mais ${achados.length - 20}`] : []),
+        ],
+        `${APP_URL}/?p=financeiro`,
+      );
+    }
+  } catch (e) {
+    resumo.erros.push(`reconciliação: ${(e as Error).message}`);
   }
 
   if (resumo.erros.length) await avisarEquipe("Rotina diária com erros", resumo.erros);

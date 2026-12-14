@@ -134,6 +134,46 @@ Deno.test("links dos e-mails levam a telas que existem no app", () => {
   assertStringIncludes(renderTemplate("documentos_aprovados", { cliente: "Ana", email: "a@x.com", plano: "Fiscal" }).html, "/?p=fiscal");
 });
 
+Deno.test("régua: lembrete diz quando vence e leva o botão de pagar", () => {
+  const base = { cliente: "Ana", email: "a@x.com", valor: 150, vencimento: "2026-12-17", invoiceUrl: "https://www.asaas.com/i/abc" };
+  const tres = renderTemplate("boleto_lembrete", { ...base, diasParaVencer: 3 });
+  assertStringIncludes(tres.html, "vence em 3 dias");
+  assertStringIncludes(tres.html, "Pagar agora");
+  assertStringIncludes(tres.html, "https://www.asaas.com/i/abc");
+  const hoje = renderTemplate("boleto_lembrete", { ...base, diasParaVencer: 0 });
+  assertStringIncludes(hoje.html, "vence hoje");
+  assertStringIncludes(hoje.assunto, "vence hoje");
+  assertStringIncludes(renderTemplate("boleto_lembrete", { ...base, diasParaVencer: 1 }).html, "vence amanhã");
+  // sem os dados da régua continua igual ao lembrete antigo
+  const antigo = renderTemplate("boleto_lembrete", { cliente: "Ana", email: "a@x.com", valor: 10, vencimento: "2026-10-01" });
+  assertStringIncludes(antigo.html, "Ver minhas faturas");
+});
+
+Deno.test("régua: aviso de atraso sobe o tom com os dias", () => {
+  const base = { cliente: "Ana", email: "a@x.com", valor: 150, vencimento: "2026-12-07", invoiceUrl: "https://www.asaas.com/i/abc" };
+  const d1 = renderTemplate("boleto_vencido", { ...base, diasAtraso: 1 });
+  assertStringIncludes(d1.html, "1 dia em atraso");
+  assertEquals(d1.html.includes("multa"), false, "no 1º dia ainda não fala de encargos");
+  const d7 = renderTemplate("boleto_vencido", { ...base, diasAtraso: 7 });
+  assertStringIncludes(d7.html, "7 dias em atraso");
+  assertStringIncludes(d7.html, "multa de 2% e juros de 1% ao mês");
+  assertEquals(d7.html.includes("Podemos ajudar"), false);
+  const d15 = renderTemplate("boleto_vencido", { ...base, diasAtraso: 15 });
+  assertStringIncludes(d15.assunto, "há 15 dias");
+  assertStringIncludes(d15.html, "Podemos ajudar a regularizar");
+  assertStringIncludes(d15.html, "Pagar agora");
+  // sem os dados da régua continua o aviso simples
+  const antigo = renderTemplate("boleto_vencido", { cliente: "Ana", email: "a@x.com", valor: 10, vencimento: "2026-10-01" });
+  assertStringIncludes(antigo.html, "Se já pagou, desconsidere");
+});
+
+Deno.test("régua: descrição digitada não vira HTML no lembrete nem no aviso de atraso", () => {
+  const l = renderTemplate("boleto_lembrete", { cliente: "Ana", valor: 1, vencimento: "2026-12-17", diasParaVencer: 3, descricao: "<script>x</script>" });
+  const v = renderTemplate("boleto_vencido", { cliente: "Ana", valor: 1, vencimento: "2026-12-07", diasAtraso: 7, descricao: "<script>x</script>" });
+  assertEquals(l.html.includes("<script>"), false);
+  assertEquals(v.html.includes("<script>"), false);
+});
+
 Deno.test("correspondencia escapa remetente digitado pela equipe e não usa emoji", () => {
   const m = renderTemplate("correspondencia", { cliente: "Ana", email: "a@x.com", remetente: "<script>x</script>", tipo: "Carta" });
   assertEquals(m.html.includes("<script>"), false);

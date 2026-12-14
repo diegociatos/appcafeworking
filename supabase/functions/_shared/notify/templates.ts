@@ -75,24 +75,46 @@ const TEMPLATES: Record<Evento, (d: any) => Render> = {
       d.pdfUrl ? { label: "Ver boleto (PDF)", url: d.pdfUrl } : { label: "Ver minhas faturas", url: linkApp("faturas") },
     ),
   }),
-  boleto_lembrete: (d) => ({
-    assunto: `Lembrete: sua cobrança vence ${dataBR(d.vencimento)}`,
-    texto: `Olá ${d.cliente}, sua cobrança de ${brl(d.valor)} vence em ${dataBR(d.vencimento)}. Veja em ${linkApp("faturas")}`,
-    html: layout("Lembrete de vencimento", `Olá <b>${esc(d.cliente)}</b>,<br><br>Passando para lembrar que sua cobrança de <b>${brl(d.valor)}</b> vence em <b>${dataBR(d.vencimento)}</b>.`,
-      { label: "Ver minhas faturas", url: linkApp("faturas") }),
-  }),
+  boleto_lembrete: (d) => {
+    // Régua de cobrança: "vence hoje", "vence amanhã" ou "vence em N dias".
+    const faltam = Number(d.diasParaVencer);
+    const quando = d.diasParaVencer === undefined || Number.isNaN(faltam) ? `vence em ${dataBR(d.vencimento)}`
+      : faltam <= 0 ? "vence hoje" : faltam === 1 ? "vence amanhã" : `vence em ${faltam} dias (${dataBR(d.vencimento)})`;
+    const link = d.invoiceUrl || linkApp("faturas");
+    return {
+      assunto: faltam === 0 && d.diasParaVencer !== undefined ? `Sua cobrança vence hoje · ${brl(d.valor)}` : `Lembrete: sua cobrança vence ${dataBR(d.vencimento)}`,
+      texto: `Olá ${d.cliente}, sua cobrança de ${brl(d.valor)} ${quando}. ${d.invoiceUrl ? `Pague em ${d.invoiceUrl}` : `Veja em ${linkApp("faturas")}`}`,
+      html: layout("Lembrete de vencimento",
+        `Olá <b>${esc(d.cliente)}</b>,<br><br>Passando para lembrar que sua cobrança de <b>${brl(d.valor)}</b> ${quando}.${d.descricao ? `<br><br><span style="color:#7A726B">${esc(d.descricao)}</span>` : ""}`,
+        { label: d.invoiceUrl ? "Pagar agora" : "Ver minhas faturas", url: link }),
+    };
+  },
   boleto_pago: (d) => ({
     assunto: `Pagamento confirmado · ${brl(d.valor)}`,
     texto: `Recebemos seu pagamento de ${brl(d.valor)}. Obrigado, ${d.cliente}!`,
     html: layout("Pagamento confirmado", `Olá <b>${esc(d.cliente)}</b>,<br><br>Confirmamos o recebimento de <b>${brl(d.valor)}</b>. Obrigado!<br>Este e-mail serve como recibo.`,
       { label: "Ver minhas faturas", url: linkApp("faturas") }),
   }),
-  boleto_vencido: (d) => ({
-    assunto: `Cobrança em atraso · ${brl(d.valor)}`,
-    texto: `Olá ${d.cliente}, a cobrança de ${brl(d.valor)} venceu em ${dataBR(d.vencimento)}. Veja em ${linkApp("faturas")}`,
-    html: layout("Cobrança em atraso", `Olá <b>${esc(d.cliente)}</b>,<br><br>A cobrança de <b>${brl(d.valor)}</b> venceu em <b>${dataBR(d.vencimento)}</b>. Se já pagou, desconsidere.`,
-      { label: "Ver minhas faturas", url: linkApp("faturas") }),
-  }),
+  boleto_vencido: (d) => {
+    // Régua de cobrança: o tom sobe com o atraso. 1ª vez é um aviso simples; a partir
+    // de uma semana avisa dos encargos do contrato; aos 15 dias pede contato.
+    const dias = Number(d.diasAtraso);
+    const temDias = d.diasAtraso !== undefined && !Number.isNaN(dias) && dias > 0;
+    const encargos = temDias && dias >= 7
+      ? `<br><br>Pelo contrato, o atraso gera multa de 2% e juros de 1% ao mês, calculados dia a dia. O pagamento pelo link abaixo já traz o valor atualizado.`
+      : "";
+    const contato = temDias && dias >= 15
+      ? `<br><br>Se houver algum problema para pagar, responda este e-mail ou fale com a gente. Podemos ajudar a regularizar.`
+      : "";
+    const link = d.invoiceUrl || linkApp("faturas");
+    return {
+      assunto: temDias && dias >= 15 ? `Cobrança em atraso há ${dias} dias · ${brl(d.valor)}` : `Cobrança em atraso · ${brl(d.valor)}`,
+      texto: `Olá ${d.cliente}, a cobrança de ${brl(d.valor)} venceu em ${dataBR(d.vencimento)}${temDias ? ` (${dias} ${dias === 1 ? "dia" : "dias"} em atraso)` : ""}. ${d.invoiceUrl ? `Pague em ${d.invoiceUrl}` : `Veja em ${linkApp("faturas")}`}`,
+      html: layout("Cobrança em atraso",
+        `Olá <b>${esc(d.cliente)}</b>,<br><br>A cobrança de <b>${brl(d.valor)}</b> venceu em <b>${dataBR(d.vencimento)}</b>${temDias ? ` e está <b>${dias} ${dias === 1 ? "dia" : "dias"} em atraso</b>` : ""}.${d.descricao ? `<br><span style="color:#7A726B">${esc(d.descricao)}</span>` : ""}${encargos}${contato}<br><br>Se já pagou, desconsidere este aviso.`,
+        { label: d.invoiceUrl ? "Pagar agora" : "Ver minhas faturas", url: link }),
+    };
+  },
   cobranca_nova: (d) => ({
     assunto: `Sua cobrança · ${brl(d.valor)}${d.vencimento ? ` vence ${dataBR(d.vencimento)}` : ""}`,
     texto: `Olá ${d.cliente}, sua cobrança de ${brl(d.valor)} está disponível. Pague por cartão, PIX ou boleto: ${d.invoiceUrl || d.pdfUrl || linkApp("faturas")}${avisoNotaAnexa(d)}`,

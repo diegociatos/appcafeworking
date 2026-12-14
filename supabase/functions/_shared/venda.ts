@@ -237,12 +237,41 @@ export function comSplit<T extends Record<string, unknown>>(corpo: T, split: Spl
   return split && split.length ? { ...corpo, split } : corpo;
 }
 
+/**
+ * Encargos por atraso, como nos contratos vigentes (cláusula 6.5: multa de 2% e
+ * juros de mora de 1% ao mês, dia a dia). O Asaas cobra sozinho no boleto, no PIX
+ * e no link de pagamento depois do vencimento. Só cobranças COM vencimento
+ * (mensalidade, fatura, avulsa do financeiro); pagamento imediato (reserva por
+ * hora, day pass) não leva encargo.
+ *
+ * Os percentuais podem ser trocados por secret sem novo código:
+ * ASAAS_MULTA_PCT e ASAAS_JUROS_PCT (0 desliga o encargo).
+ */
+export function encargosAtraso(): { fine?: { value: number; type: "PERCENTAGE" }; interest?: { value: number } } {
+  const ler = (nome: string, padrao: number) => {
+    const bruto = (globalThis as { Deno?: { env: { get(k: string): string | undefined } } }).Deno?.env.get(nome);
+    const n = bruto === undefined || bruto === "" ? padrao : Number(bruto);
+    return Number.isFinite(n) && n >= 0 && n <= 20 ? n : padrao;
+  };
+  const multa = ler("ASAAS_MULTA_PCT", 2);
+  const juros = ler("ASAAS_JUROS_PCT", 1);
+  return {
+    ...(multa > 0 ? { fine: { value: multa, type: "PERCENTAGE" as const } } : {}),
+    ...(juros > 0 ? { interest: { value: juros } } : {}),
+  };
+}
+
+/** Acrescenta multa e juros por atraso ao corpo de uma cobrança/assinatura do Asaas. */
+export function comEncargosAtraso<T extends Record<string, unknown>>(corpo: T) {
+  return { ...corpo, ...encargosAtraso() };
+}
+
 export function payloadAssinaturaAsaas(p: {
   customer: string; valor: number; descricao: string; nextDueDate: string; externalReference: string;
   billingType?: string; ciclo?: "MONTHLY" | "YEARLY"; split?: SplitPayload;
 }) {
   const billingType = ["BOLETO", "PIX", "CREDIT_CARD", "UNDEFINED"].includes(p.billingType || "") ? p.billingType : "UNDEFINED";
-  return comSplit({
+  return comSplit(comEncargosAtraso({
     customer: p.customer,
     billingType,
     value: p.valor,
@@ -250,7 +279,7 @@ export function payloadAssinaturaAsaas(p: {
     cycle: p.ciclo === "YEARLY" ? "YEARLY" : "MONTHLY",
     description: p.descricao,
     externalReference: p.externalReference,
-  }, p.split);
+  }), p.split);
 }
 
 // ---------------------------------------------------------------------------
