@@ -59,6 +59,17 @@ const horaBRT = (iso: string) => {
   return `${pad(d.getUTCHours())}h`;
 };
 
+// Reserva de sala pelo site só a partir das 9h (horário de Brasília). Antes disso
+// o cliente fala no WhatsApp. Espelha a trava do site (reservar-sala.js) como
+// defesa de servidor. Brasília é UTC-3 fixo; usa Intl para não depender do TZ do host.
+function antesDaAberturaBRT(): boolean {
+  const h = Number(
+    new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", hour12: false })
+      .format(new Date()),
+  ) % 24;
+  return h < 9;
+}
+
 Deno.serve(async (req) => {
   const pre = handleOptions(req);
   if (pre) return pre;
@@ -79,6 +90,13 @@ Deno.serve(async (req) => {
     const documento = normalizarDocumento(body.documento);
     if (!documentoValido(documento)) return json({ error: "CPF ou CNPJ inválido." }, 400, req);
     const forma = body.forma === "CREDIT_CARD" ? "CREDIT_CARD" : "PIX";
+
+    if (antesDaAberturaBRT()) {
+      return json({
+        error: "Reservas de sala pelo site só a partir das 9h (horário de Brasília). Antes desse horário, fale com a gente no WhatsApp.",
+        codigo: "FORA_DO_HORARIO_RESERVA",
+      }, 409, req);
+    }
 
     const periodo = validarPeriodoReserva(body.start_at, body.end_at, new Date(), JANELA_PADRAO);
     if (!periodo.ok) return json({ error: MENSAGEM_PERIODO[periodo.erro] || "Horário inválido.", codigo: periodo.erro }, 400, req);
