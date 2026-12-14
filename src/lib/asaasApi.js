@@ -24,6 +24,11 @@ async function callFn(name, body) {
 export const asaasApi = {
   configured: supabaseConfigured,
   criarCobranca: (dados) => callFn("asaas-cobranca", dados),
+  // Ações do financeiro sobre uma cobrança em aberto (backend: cobranca-acoes).
+  reenviarCobranca: (cobranca_id, email) => callFn("cobranca-acoes", { acao: "reenviar", cobranca_id, email: email || undefined }),
+  cancelarCobranca: (cobranca_id) => callFn("cobranca-acoes", { acao: "cancelar", cobranca_id }),
+  baixarCobranca: (cobranca_id, { dataPagamento, valor } = {}) =>
+    callFn("cobranca-acoes", { acao: "baixa_manual", cobranca_id, data_pagamento: dataPagamento || undefined, valor: valor ?? undefined }),
   // Cadastro da chave Asaas PELO APP — guardada no Vault pelo backend.
   salvarChave: (unidade_id, api_key, ambiente = "producao") =>
     callFn("salvar-integracao", { unidade_id, tipo: "asaas", secret: { api_key, ambiente } }),

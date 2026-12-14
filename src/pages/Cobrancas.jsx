@@ -172,7 +172,8 @@ export default function Cobrancas({ go }) {
       )}
       {detalhe && (
         <Modal title="Cobrança" onClose={() => setDetalhe(null)} maxWidth={460}>
-          <DetalheCobranca c={detalhe} store={store} erroNotaInicial={erroNota} onRecibo={(rec) => { setDetalhe(null); setRecibo(rec); }} />
+          <DetalheCobranca c={detalhe} store={store} erroNotaInicial={erroNota} onRecibo={(rec) => { setDetalhe(null); setRecibo(rec); }}
+            onMudou={(id, patch) => { setLista((l) => l.map((x) => (x.id === id ? { ...x, ...patch } : x))); setDetalhe((d) => (d && d.id === id ? { ...d, ...patch } : d)); }} />
         </Modal>
       )}
       {recibo && (
@@ -404,7 +405,86 @@ function CobrancaForm({ store, onCriada }) {
   );
 }
 
-function DetalheCobranca({ c, store, onRecibo, erroNotaInicial }) {
+// Ações do financeiro sobre uma cobrança em aberto: reenviar o e-mail, dar baixa
+// (cliente pagou por fora) ou cancelar. O backend (cobranca-acoes) confere a
+// permissão e atualiza o Asaas; aqui só confirma e mostra o resultado.
+function GerenciarCobranca({ c, onMudou }) {
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState(null);
+  const [baixa, setBaixa] = useState(null); // { data, valor } quando o formulário de baixa está aberto
+  const [email, setEmail] = useState(c.email || "");
+  const [reenvio, setReenvio] = useState(false);
+  const hoje = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+
+  const rodar = async (qual, fn, ok) => {
+    if (busy) return;
+    setBusy(qual); setMsg(null);
+    try {
+      const r = await fn();
+      setMsg({ t: r?.aviso ? "aviso" : "ok", m: r?.aviso || ok });
+      return r;
+    } catch (e) {
+      setMsg({ t: "erro", m: e.message });
+    } finally {
+      setBusy("");
+    }
+  };
+  const reenviar = async () => {
+    const r = await rodar("reenviar", () => asaasApi.reenviarCobranca(c.id, email.trim()), `E-mail reenviado para ${email.trim()}.`);
+    if (r) setReenvio(false);
+  };
+  const cancelar = async () => {
+    if (!window.confirm(`Cancelar esta cobrança de ${fmt(c.valor)} de ${c.cliente}?\n\nO link de pagamento deixa de funcionar. Não dá para desfazer.`)) return;
+    const r = await rodar("cancelar", () => asaasApi.cancelarCobranca(c.id), "Cobrança cancelada.");
+    if (r) onMudou?.(c.id, { status: "cancelado" });
+  };
+  const confirmarBaixa = async () => {
+    const valor = Number(String(baixa.valor).replace(",", "."));
+    if (!(valor > 0)) return setMsg({ t: "erro", m: "Informe o valor recebido." });
+    if (!window.confirm(`Registrar que ${c.cliente} pagou ${fmt(valor)} em ${fmtData(baixa.data)} por fora do Asaas?\n\nA cobrança é baixada e entra no caixa. Não dá para desfazer.`)) return;
+    const r = await rodar("baixa", () => asaasApi.baixarCobranca(c.id, { dataPagamento: baixa.data, valor }), "Recebimento registrado.");
+    if (r) { setBaixa(null); onMudou?.(c.id, { status: "pago" }); }
+  };
+
+  const cor = msg?.t === "erro" ? C.red : msg?.t === "aviso" ? C.amber : C.green;
+  const aberta = ["pendente", "vencido"].includes(c.status);
+  if (!aberta && !msg) return null; // baixada/cancelada: some, mas a mensagem da ação que acabou de rodar fica
+  if (!aberta) {
+    return <div role="status" style={{ borderTop: `1px solid ${C.border2}`, marginTop: 14, paddingTop: 14, fontSize: 12.5, color: cor }}>{msg.m}</div>;
+  }
+  return (
+    <div style={{ borderTop: `1px solid ${C.border2}`, marginTop: 14, paddingTop: 14 }}>
+      <div style={{ fontSize: 12, fontWeight: 700, color: C.text3, marginBottom: 8 }}>GERENCIAR COBRANÇA</div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <Btn variant="ghost" style={{ flex: 1, justifyContent: "center" }} onClick={() => { setReenvio((v) => !v); setBaixa(null); }} disabled={!!busy}>Reenviar por e-mail</Btn>
+        {c.tipo !== "CREDIT_CARD" && (
+          <Btn variant="ghost" style={{ flex: 1, justifyContent: "center", color: C.green }} onClick={() => { setBaixa(baixa ? null : { data: hoje, valor: String(c.valor) }); setReenvio(false); }} disabled={!!busy}>Dar baixa</Btn>
+        )}
+        <Btn variant="ghost" style={{ flex: 1, justifyContent: "center", color: C.red }} onClick={cancelar} disabled={!!busy}>{busy === "cancelar" ? "Cancelando…" : "Cancelar"}</Btn>
+      </div>
+      {reenvio && (
+        <div style={{ marginTop: 10 }}>
+          <Field label="Enviar para">
+            <input aria-label="E-mail para reenviar a cobrança" type="email" value={email} onChange={(e) => setEmail(e.target.value)} style={inp} placeholder="cliente@empresa.com" />
+          </Field>
+          <Btn style={{ width: "100%", justifyContent: "center", opacity: busy ? 0.6 : 1 }} onClick={reenviar} disabled={!!busy || !email.includes("@")}>{busy === "reenviar" ? "Enviando…" : "Enviar e-mail"}</Btn>
+        </div>
+      )}
+      {baixa && (
+        <div style={{ marginTop: 10 }}>
+          <div style={{ display: "flex", gap: 8 }}>
+            <div style={{ flex: 1 }}><Field label="Recebido em"><input aria-label="Data do recebimento" type="date" max={hoje} value={baixa.data} onChange={(e) => setBaixa({ ...baixa, data: e.target.value })} style={inp} /></Field></div>
+            <div style={{ flex: 1 }}><Field label="Valor recebido"><input aria-label="Valor recebido" inputMode="decimal" value={baixa.valor} onChange={(e) => setBaixa({ ...baixa, valor: e.target.value })} style={inp} /></Field></div>
+          </div>
+          <Btn style={{ width: "100%", justifyContent: "center", opacity: busy ? 0.6 : 1 }} onClick={confirmarBaixa} disabled={!!busy}>{busy === "baixa" ? "Registrando…" : "Registrar recebimento"}</Btn>
+        </div>
+      )}
+      {msg && <div role={msg.t === "erro" ? "alert" : "status"} style={{ fontSize: 12.5, color: cor, marginTop: 8 }}>{msg.m}</div>}
+    </div>
+  );
+}
+
+function DetalheCobranca({ c, store, onRecibo, onMudou, erroNotaInicial }) {
   const { activeUnit, emitirNFSe, emitirRecibo } = store;
   const [cop, setCop] = useState("");
   const [nfFeita, setNfFeita] = useState(false);
@@ -461,6 +541,7 @@ function DetalheCobranca({ c, store, onRecibo, erroNotaInicial }) {
         </Btn>
       </div>
       {nf.erro && <div role="alert" style={{ fontSize: 12.5, color: C.red, marginTop: 8 }}>Nota fiscal não emitida: {nf.erro}</div>}
+      {asaasApi.configured && <GerenciarCobranca c={c} onMudou={onMudou} />}
     </>
   );
 }

@@ -19,6 +19,8 @@ import { fetchGarantiasDb } from "../lib/supabaseDb.js";
 import { asaasApi } from "../lib/asaasApi.js";
 import { EmitirForm, EmailsBoleto, BANCOS } from "./Boletos.jsx";
 import ConfirmacoesEmail from "./ConfirmacoesEmail.jsx";
+import CentralCobrancas from "./CentralCobrancas.jsx";
+import { carteiraDeRecebiveis, cobrancasEmAtraso, brDeISO } from "../lib/inadimplencia.js";
 
 const MESES = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
 // Competência atual a partir da data real (sem datas fixas).
@@ -75,6 +77,7 @@ export const FIN_GRUPOS = [
     { id: "receber", label: "Contas a Receber", icon: ArrowUpRight },
     { id: "pagar", label: "Contas a Pagar", icon: ArrowDownRight },
     { id: "inadimplencia", label: "Inadimplência", icon: AlertTriangle },
+    { id: "central", label: "Central de Cobranças", icon: Phone },
     { id: "contratos", label: "Contratos", icon: FileSignature },
     { id: "confirmacoes", label: "Confirmações de e-mail", icon: Mail },
   ] },
@@ -95,7 +98,7 @@ export const FIN_GRUPOS = [
   ] },
 ];
 
-export default function Financeiro({ finTab, setFinTab }) {
+export default function Financeiro({ finTab, setFinTab, go }) {
   const store = useStore();
   const { activeUnit, unidadeAtiva, categorias } = store;
   const [tabInner] = useState("visao");
@@ -193,7 +196,8 @@ export default function Financeiro({ finTab, setFinTab }) {
           ? <MeusRepasses cobrancas={store.cobrancasDe(activeUnit)} conta={store.contaDaUnidade(activeUnit)} unidadeId={activeUnit} />
           : <Card><Empty icon={PiggyBank} title="Só para unidades parceiras" sub="Os repasses do split aparecem nas unidades das contas parceiras da rede CafeWorking." /></Card>)}
         {tab === "recebimentos" && <RecebimentosCliente clientes={clientesUnidade} lancamentos={lancamentos} updateLancamento={store.updateLancamento} unidadeNome={unidadeAtiva?.nome} />}
-        {tab === "inadimplencia" && <Inadimplencia clientes={clientesUnidade} lancamentos={lancamentos} contas={contas} categorias={categorias} store={store} activeUnit={activeUnit} />}
+        {tab === "inadimplencia" && <Inadimplencia clientes={clientesUnidade} lancamentos={lancamentos} contas={contas} categorias={categorias} store={store} activeUnit={activeUnit} go={go} />}
+        {tab === "central" && <CentralCobrancas clientes={clientesUnidade} lancamentos={lancamentos} store={store} activeUnit={activeUnit} />}
         {tab === "provisao" && <Provisao store={store} activeUnit={activeUnit} lancamentos={lancamentos} categorias={categorias} unidadeNome={unidadeAtiva?.nome} onNovaDespesa={() => setContaPRModal({ tipo: "saida" })} />}
         {tab === "conciliacao" && <ConciliacaoBancaria contas={contas} lancamentos={lancamentos} updateLancamento={store.updateLancamento} onAbrir={setDetalheLanc} />}
         {tab === "bancos" && <Bancos contas={contas} lancamentos={lancamentos} saldoTotal={saldoTotal} onNovo={() => setContaModal({})} onEditar={(c) => setContaModal(c)} onExcluir={(c) => store.removeConta(c.id)} />}
@@ -2962,7 +2966,7 @@ function MeusRepasses({ cobrancas = [], conta, unidadeId }) {
 }
 
 // ===== INADIMPLÊNCIA =======================================================
-function Inadimplencia({ clientes = [], lancamentos = [], contas = [], categorias = [], store, activeUnit }) {
+function Inadimplencia({ clientes = [], lancamentos = [], contas = [], categorias = [], store, activeUnit, go }) {
   const [modal, setModal] = useState(false);
   const [cobrar, setCobrar] = useState(null); // título { l, dias } em registro de cobrança
   const [filtro, setFiltro] = useState("todos"); // todos | sem | hoje
@@ -3010,6 +3014,17 @@ function Inadimplencia({ clientes = [], lancamentos = [], contas = [], categoria
 
   const total = vencidos.reduce((s, x) => s + (x.l.valor || 0), 0);
   const maiorAtraso = vencidos[0]?.dias || 0;
+
+  // Cobranças do Asaas (assinaturas, site) vencidas e SEM lançamento: antes ficavam fora
+  // desta aba. Entram no percentual da carteira, mas a lista dos lançamentos abaixo não muda.
+  const cobrancasAsaas = store.cobrancasDe ? store.cobrancasDe(activeUnit) : [];
+  const asaasVencidas = cobrancasEmAtraso(cobrancasAsaas, lancamentos, hojeBRT());
+  const carteira = carteiraDeRecebiveis({
+    lanc: { vencido: _resumoRec.vencido.total, aVencer: vencimentosAte(lancamentos, hojeSP(), 30).receber },
+    cobrancas: cobrancasAsaas, lancamentos, hoje: hojeBRT(),
+  });
+  const corSemaforo = { verde: C.green, amarelo: C.amber, vermelho: C.red }[carteira.semaforo] || C.text3;
+  const rotuloSemaforo = { verde: "saudável", amarelo: "atenção", vermelho: "crítico" }[carteira.semaforo] || "sem base";
 
   // Aging (faixas de atraso).
   const FAIXAS = [
@@ -3076,8 +3091,21 @@ function Inadimplencia({ clientes = [], lancamentos = [], contas = [], categoria
         </div>
       </div>
 
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))", gap: 12, marginBottom: 14 }}>
+        <Card style={{ borderLeft: `4px solid ${corSemaforo}` }} title="Vencido ÷ (vencido + a vencer em 30 dias), somando lançamentos e cobranças do Asaas. Verde abaixo de 5%, amarelo de 5% a 15%, vermelho acima de 15%.">
+          <div style={{ fontSize: 12.5, color: C.text3 }}>Taxa de inadimplência</div>
+          <div style={{ fontFamily: serif, fontSize: 26, color: corSemaforo }}>{carteira.pct == null ? "—" : `${String(carteira.pct).replace(".", ",")}%`}</div>
+          <div style={{ fontSize: 11, color: C.text4, marginTop: 2 }}>{rotuloSemaforo} · {fmt(carteira.vencido)} vencido de {fmt(carteira.vencido + carteira.aVencer)}</div>
+        </Card>
+        <Card>
+          <div style={{ fontSize: 12.5, color: C.text3 }}>Vencido nas cobranças do Asaas</div>
+          <div style={{ fontFamily: serif, fontSize: 26, color: asaasVencidas.length ? C.red : C.text4 }}>{fmt(carteira.asaas.vencido)}</div>
+          <div style={{ fontSize: 11, color: C.text4, marginTop: 2 }}>{asaasVencidas.length} cobrança(s) sem lançamento</div>
+        </Card>
+      </div>
+
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))", gap: 12, marginBottom: 14 }}>
-        <Card onClick={vencidos.length ? () => { setFaixaSel(null); irParaTitulos(); } : undefined} title={vencidos.length ? "Ver os títulos que somam este total" : undefined} style={{ cursor: vencidos.length ? "pointer" : "default" }}><div style={{ fontSize: 12.5, color: C.text3 }}>Total vencido</div><div style={{ fontFamily: serif, fontSize: 26, color: C.red }}>{fmt(total)}</div>{vencidos.length > 0 && <div style={{ fontSize: 11, color: C.text4, marginTop: 2 }}>ver {vencidos.length} título(s) →</div>}</Card>
+        <Card onClick={vencidos.length ? () => { setFaixaSel(null); irParaTitulos(); } : undefined} title={vencidos.length ? "Ver os títulos que somam este total" : undefined} style={{ cursor: vencidos.length ? "pointer" : "default" }}><div style={{ fontSize: 12.5, color: C.text3 }}>Total vencido (lançamentos)</div><div style={{ fontFamily: serif, fontSize: 26, color: C.red }}>{fmt(total)}</div>{vencidos.length > 0 && <div style={{ fontSize: 11, color: C.text4, marginTop: 2 }}>ver {vencidos.length} título(s) →</div>}</Card>
         <Card><div style={{ fontSize: 12.5, color: C.text3 }}>Clientes inadimplentes</div><div style={{ fontFamily: serif, fontSize: 26 }}>{porCliente.length}</div></Card>
         <Card onClick={vencidos.length ? () => { setFaixaSel(null); irParaTitulos(); } : undefined} title={vencidos.length ? "Ver a lista de títulos" : undefined} style={{ cursor: vencidos.length ? "pointer" : "default" }}><div style={{ fontSize: 12.5, color: C.text3 }}>Títulos vencidos</div><div style={{ fontFamily: serif, fontSize: 26 }}>{vencidos.length}</div></Card>
         <Card><div style={{ fontSize: 12.5, color: C.text3 }}>Maior atraso</div><div style={{ fontFamily: serif, fontSize: 26 }}>{maiorAtraso} <span style={{ fontSize: 14, color: C.text3 }}>dias</span></div></Card>
@@ -3166,8 +3194,31 @@ function Inadimplencia({ clientes = [], lancamentos = [], contas = [], categoria
         </Card>
       )}
 
+      {asaasVencidas.length > 0 && (
+        <Card style={{ padding: 0, overflow: "hidden", marginBottom: 16, borderLeft: `4px solid ${C.red}` }}>
+          <div style={{ padding: "12px 18px", borderBottom: `1px solid ${C.border2}`, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+            <span style={{ fontWeight: 700, fontSize: 13.5 }}>Cobranças do Asaas vencidas ({asaasVencidas.length}) · {fmt(carteira.asaas.vencido)}</span>
+            {go && <Btn variant="soft" onClick={() => go("cobrancas")}>Gerenciar em Cobranças</Btn>}
+          </div>
+          <div style={{ padding: "8px 18px", fontSize: 12, color: C.text3 }}>
+            Assinaturas e vendas pelo site que venceram sem pagamento. Não têm lançamento, por isso não apareciam nesta lista. O link de pagamento já leva multa de 2% e juros de 1% ao mês.
+          </div>
+          <div style={{ overflowX: "auto" }}><div style={{ minWidth: 560 }}>
+            {asaasVencidas.map(({ c, dias }) => (
+              <div key={c.id} style={{ display: "grid", gridTemplateColumns: "1fr 100px 100px 110px 36px", gap: 8, padding: "9px 18px", borderTop: `1px solid ${C.border2}`, alignItems: "center", fontSize: 13 }}>
+                <div><div style={{ fontWeight: 600 }}>{c.cliente}</div><div style={{ fontSize: 11.5, color: C.text3 }}>{c.descricao || "Cobrança"}</div></div>
+                <div style={{ textAlign: "right" }}>{brDeISO(c.vencimento)}</div>
+                <div style={{ textAlign: "right" }}><Badge color={corAtraso(dias)}>{dias} dia(s)</Badge></div>
+                <div style={{ textAlign: "right", fontWeight: 700, color: C.red }}>{fmt(c.valor)}</div>
+                <div style={{ textAlign: "right" }}>{c.invoiceUrl ? <a href={c.invoiceUrl} target="_blank" rel="noreferrer" title="Abrir link de pagamento" className="cw-btn" style={{ color: C.teal, display: "inline-flex", padding: 4 }}><ExternalLink size={14} /></a> : null}</div>
+              </div>
+            ))}
+          </div></div>
+        </Card>
+      )}
+
       {vencidos.length === 0 ? (
-        <Empty icon={CheckCircle2} title="Nenhuma inadimplência em aberto" sub="Não há recebíveis vencidos. Assim que um recebível passar do vencimento sem pagamento, ele aparece aqui." />
+        asaasVencidas.length === 0 && <Empty icon={CheckCircle2} title="Nenhuma inadimplência em aberto" sub="Não há recebíveis vencidos. Assim que um recebível passar do vencimento sem pagamento, ele aparece aqui." />
       ) : (
         <>
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>

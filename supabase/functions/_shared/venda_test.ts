@@ -123,6 +123,40 @@ Deno.test("payload de assinatura mensal", () => {
   assertEquals(p.value, 149);
 });
 
+Deno.test("encargos de atraso: multa 2% + juros 1% a.m. como nos contratos (cláusula 6.5)", async () => {
+  const { encargosAtraso, comEncargosAtraso } = await import("./venda.ts");
+  assertEquals(encargosAtraso(), { fine: { value: 2, type: "PERCENTAGE" }, interest: { value: 1 } });
+  assertEquals(comEncargosAtraso({ value: 10 }), { value: 10, fine: { value: 2, type: "PERCENTAGE" }, interest: { value: 1 } });
+});
+
+Deno.test("encargos de atraso: secret troca o percentual e 0 desliga", async () => {
+  const { encargosAtraso } = await import("./venda.ts");
+  try {
+    Deno.env.set("ASAAS_MULTA_PCT", "0");
+    Deno.env.set("ASAAS_JUROS_PCT", "1.5");
+    assertEquals(encargosAtraso(), { interest: { value: 1.5 } });
+    Deno.env.set("ASAAS_JUROS_PCT", "99"); // fora do limite cai no padrão
+    assertEquals(encargosAtraso().interest, { value: 1 });
+  } finally {
+    Deno.env.delete("ASAAS_MULTA_PCT");
+    Deno.env.delete("ASAAS_JUROS_PCT");
+  }
+});
+
+Deno.test("assinatura leva multa e juros por atraso, com ou sem split", () => {
+  const p = payloadAssinaturaAsaas({
+    customer: "c", valor: 149, descricao: "x", nextDueDate: "2026-09-14", externalReference: "assinatura:1",
+  });
+  assertEquals(p.fine, { value: 2, type: "PERCENTAGE" });
+  assertEquals(p.interest, { value: 1 });
+  const s = payloadAssinaturaAsaas({
+    customer: "c", valor: 149, descricao: "x", nextDueDate: "2026-09-14", externalReference: "assinatura:1",
+    split: [{ walletId: "0f1e2d3c-aaaa-bbbb-cccc-1234567890ab", percentualValue: 72 }],
+  });
+  assertEquals(s.fine, { value: 2, type: "PERCENTAGE" });
+  assertEquals(s.split?.length, 1);
+});
+
 Deno.test("preço anual com desconto, ao centavo", () => {
   assertEquals(precoAnual(149, 10), 1609.2);
   assertEquals(precoAnual(119, 10), 1285.2);
