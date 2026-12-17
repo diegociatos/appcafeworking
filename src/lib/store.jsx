@@ -23,6 +23,7 @@ import {
   upsertBankAccountDb, patchBankAccountDb,
 } from "./supabaseDb.js";
 import { getCurrentCompetencia, parseDateToCompetencia, anoDoLancamento } from "./dateUtils.js";
+import { montarTransferencia, idsDoPar } from "./transferencias.js";
 import { montarParcela } from "./financeiro.js";
 import { legacyReservaToDateRange, dateRangeToLegacy, temConflito, TZ } from "./reservas.js";
 import { reservasApi } from "./reservasApi.js";
@@ -95,6 +96,7 @@ export function StoreProvider({ children }) {
   const [cobrancas, setCobrancas] = useState([]);
   const [planos, setPlanos] = useState(seedOr(seedPlanos));
   const [recibos, setRecibos] = useState(seedOr([]));
+  const [fornecedores, setFornecedores] = useState([]);
   const [creditLedger, setCreditLedger] = useState(seedOr([]));
   const [reservas, setReservas] = useState(seedOr(RESERVAS_INIT));
   // CRM: leads são dados (por unidade, persistem); etapas/origens são a
@@ -213,6 +215,7 @@ export function StoreProvider({ children }) {
   useSync("eventos", eventos);
   useSync("planos", planos);
   useSync("recibos", recibos);
+  useSync("fornecedores", fornecedores);
   // creditLedger NÃO usa app_state: em produção a fonte da verdade é a tabela
   // relacional creditos_ledger (Fase 2 — consumo gravado server-side). Em demo
   // fica só em memória.
@@ -718,27 +721,47 @@ export function StoreProvider({ children }) {
   // `lancamentos`/`lancamentosDe`), mas é recuperável. Separação de poderes: quem
   // é da operação manda para a lixeira; esvaziar em definitivo é só gerente/admin.
   const PERFIS_APROVADOR = ["master", "franqueador"];
-  const removeLancamento = (id, motivo = "") => setLancamentos((ls) => ls.map((l) => {
-    if (l.id !== id || l.excluido) return l;
+  const removeLancamento = (id, motivo = "") => setLancamentos((ls) => { const par = idsDoPar(ls, id); return ls.map((l) => {
+    if (!par.has(l.id) || l.excluido) return l;
     const ev = { quem: meuPerfil?.nome || "—", perfil: perfilRef.current, quando: new Date().toISOString(), acao: "envio para a lixeira", motivo: String(motivo || "").trim() || null };
     return { ...l, excluido: true, excluidoEm: ev.quando, excluidoPor: ev.quem, excluidoMotivo: ev.motivo, historico: [...(l.historico || []), ev].slice(-50) };
-  }));
-  const restaurarLancamento = (id) => setLancamentos((ls) => ls.map((l) => {
-    if (l.id !== id || !l.excluido) return l;
+  }); });
+  const restaurarLancamento = (id) => setLancamentos((ls) => { const par = idsDoPar(ls, id); return ls.map((l) => {
+    if (!par.has(l.id) || !l.excluido) return l;
     const ev = { quem: meuPerfil?.nome || "—", perfil: perfilRef.current, quando: new Date().toISOString(), acao: "restaurado da lixeira" };
     const { excluido: _e, excluidoEm: _em, excluidoPor: _p, excluidoMotivo: _m, ...resto } = l;
     return { ...resto, historico: [...(l.historico || []), ev].slice(-50) };
-  }));
+  }); });
   // Exclusão DEFINITIVA (apaga de vez) — só gerente/admin, e só o que já está na
   // lixeira. Devolve false (sem efeito) para quem não tem poder ou item inválido.
   const excluirLancamentoDefinitivo = (id) => {
     if (!PERFIS_APROVADOR.includes(perfilRef.current)) return false;
     const alvo = lancamentos.find((l) => l.id === id);
     if (!alvo || !alvo.excluido) return false;
-    setLancamentos((ls) => ls.filter((l) => l.id !== id));
-    if (REAL) delAppState("lancamentos", alvo.unidadeId, id).catch(() => {});
+    const par = idsDoPar(lancamentos, id);
+    setLancamentos((ls) => ls.filter((l) => !par.has(l.id)));
+    if (REAL) par.forEach((x) => delAppState("lancamentos", alvo.unidadeId, x).catch(() => {}));
     return true;
   };
+  // Transferência entre contas: as duas pontas entram na mesma atualização.
+  const addTransferencia = (unidadeId, dados) => {
+    const r = montarTransferencia({ ...dados, id: "TRF-" + Date.now() + Math.floor(Math.random() * 1000) });
+    if (!r.ok) return r;
+    const quando = new Date().toISOString();
+    const historico = [{ quem: meuPerfil?.nome || "—", perfil: perfilRef.current, quando, acao: "transferência registrada" }];
+    setLancamentos((ls) => [...ls, ...r.pernas.map((p) => ({ ...p, unidadeId, historico }))]);
+    return { ok: true };
+  };
+
+  // Fornecedores (Contas a Pagar). Só o financeiro lê e grava (RLS). -----------
+  const addFornecedor = (unidadeId, f) => {
+    const id = "fo" + Date.now() + Math.floor(Math.random() * 1000);
+    setFornecedores((fs) => [...fs, { ...f, id, unidadeId }]);
+    return id;
+  };
+  const updateFornecedor = (id, patch) => setFornecedores((fs) => fs.map((f) => (f.id === id ? { ...f, ...patch } : f)));
+  const removeFornecedor = (id) => setFornecedores((fs) => fs.filter((f) => f.id !== id));
+  const fornecedoresDe = (unidadeId) => fornecedores.filter((f) => f.unidadeId === unidadeId);
   // Conciliação (Fase B): marca um recebível PREVISTO como satisfeito por um
   // pagamento JÁ existente, SEM criar lançamento novo nem apagar o título. O
   // previsto vira status "conciliado" (sai de "a receber" e da inadimplência) e
@@ -1306,10 +1329,13 @@ export function StoreProvider({ children }) {
   // que o dinheiro entrou/saiu. Não envia e-mail e não emite nota. Se houver
   // boleto/cobrança real vinculado, NÃO mexe nele: quem baixa é o banco/Asaas
   // quando confirma o pagamento. Retorna { aviso } para a tela mostrar.
-  const darBaixaLancamento = (id) => {
+  // `dataPagamento` (DD/MM/AAAA) é o que põe o dinheiro no mês certo do caixa;
+  // sem ela o fluxo usaria o vencimento. Padrão: hoje.
+  const darBaixaLancamento = (id, { dataPagamento, contaId } = {}) => {
     const lanc = lancamentos.find((l) => l.id === id);
     if (!lanc) return { ok: false };
-    setLancamentos((ls) => ls.map((l) => (l.id === id ? _comAno({ ...l, status: "pago" }) : l)));
+    const patch = { status: "pago", dataPagamento: dataPagamento || _hojeBR(), ...(contaId ? { contaId } : {}) };
+    updateLancamento(id, patch);
     if (lanc.cobrancaId || boletoEhReal(lanc.boletoId)) {
       return { ok: true, aviso: "O boleto/cobrança é baixado automaticamente quando o banco confirma o pagamento." };
     }
@@ -1606,6 +1632,7 @@ export function StoreProvider({ children }) {
       apply("correspondencias", setCorrespondencias); apply("pedidos", setPedidos);
       apply("leads", setLeads); apply("eventos", setEventos);
       apply("planos", setPlanos); apply("recibos", setRecibos);
+      apply("fornecedores", setFornecedores);
       // Docs globais (doc único) — carrega UMA VEZ por carregamento de página.
       // Re-hidratações (refresh de sessão) NÃO recarregam, para não sobrescrever
       // uma edição local recém-feita. PREFERE o doc da unidade REAL, nunca um id
@@ -1710,7 +1737,7 @@ export function StoreProvider({ children }) {
       salasDe, produtosDe, unidadesDe,
       contas, lancamentos: lancamentosAtivos, catalogo, categorias,
       addConta, updateConta, removeConta, contasDe,
-      addLancamento, addLancamentosBulk, addContaRecorrente, updateLancamento, removeLancamento, restaurarLancamento, excluirLancamentoDefinitivo, lancamentosExcluidosDe, podeExcluirDefinitivo, conciliarPrevisto, desconciliarPrevisto, removerImportados, lancamentosDe,
+      addLancamento, addLancamentosBulk, addTransferencia, fornecedoresDe, addFornecedor, updateFornecedor, removeFornecedor, addContaRecorrente, updateLancamento, removeLancamento, restaurarLancamento, excluirLancamentoDefinitivo, lancamentosExcluidosDe, podeExcluirDefinitivo, conciliarPrevisto, desconciliarPrevisto, removerImportados, lancamentosDe,
       addItemCatalogo, updateItemCatalogo, removeItemCatalogo, catalogoDe,
       addCategoria, updateCategoria, removeCategoria,
       bankAccounts, boletos,
@@ -1732,7 +1759,7 @@ export function StoreProvider({ children }) {
     // memorizamos o value apenas pelos ESTADOS. Incluir as funções nas deps
     // anularia o useMemo (novo objeto a cada render) — comportamento indesejado.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [unidades, franqueados, usuarios, clientes, salas, produtos, bankAccounts, boletos, contratos, estoque, patrimonio, configFiscal, notasFiscais, cobrancas, planos, recibos, creditLedger, configVenda, syncErrors, reservas, leads, crmEtapas, crmOrigens, cobrancaTemplate, eventos, pedidos, correspondencias, contas, lancamentos, catalogo, categorias, activeUnit, viewAs, perfil, meuPerfil, notificacaoPrefs, notificacoesEmail]
+    [unidades, franqueados, usuarios, clientes, salas, produtos, bankAccounts, boletos, contratos, estoque, patrimonio, configFiscal, notasFiscais, cobrancas, planos, recibos, creditLedger, configVenda, syncErrors, reservas, leads, crmEtapas, crmOrigens, cobrancaTemplate, eventos, pedidos, correspondencias, contas, lancamentos, fornecedores, catalogo, categorias, activeUnit, viewAs, perfil, meuPerfil, notificacaoPrefs, notificacoesEmail]
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

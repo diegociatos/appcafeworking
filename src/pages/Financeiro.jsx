@@ -4,8 +4,11 @@ import {
   Wallet, TrendingUp, Landmark, BarChart3, FileText, Tags,
   Plus, Edit3, Trash2, Check, X, ArrowUpRight, ArrowDownRight, Receipt, Paperclip, Download, Barcode, Copy, QrCode,
   FileSignature, RefreshCw, AlertTriangle, Upload, CheckCircle2, AlertCircle, MessageSquare, Phone, CreditCard, PiggyBank, ExternalLink, Mail,
-  Eye, SlidersHorizontal, Search, ListChecks,
+  Eye, SlidersHorizontal, Search, ListChecks, ArrowLeftRight, Truck,
 } from "lucide-react";
+import Transferencias from "./financeiro/Transferencias.jsx";
+import Fornecedores from "./financeiro/Fornecedores.jsx";
+import { ehTransferencia, semTransferencias } from "../lib/transferencias.js";
 import { Card, Badge, Btn, PageHead, Modal, Field, Empty, FileInput } from "../components/ui.jsx";
 import { C, serif, sans, fmt, fmtShort, inp } from "../lib/theme.js";
 import { useStore, SECOES, COBRANCA_TEMPLATE_DEFAULT, MODO_REAL } from "../lib/store.jsx";
@@ -75,6 +78,7 @@ export const FIN_GRUPOS = [
     { id: "faturamento", label: "Faturamento CafeWorking", icon: Receipt },
     { id: "pendencias", label: "Pendências", icon: AlertCircle },
     { id: "extrato", label: "Fluxo de Caixa", icon: Wallet },
+    { id: "transferencias", label: "Transferências", icon: ArrowLeftRight },
     { id: "conciliacao", label: "Conciliação bancária", icon: ListChecks },
     { id: "receber", label: "Contas a Receber", icon: ArrowUpRight },
     { id: "pagar", label: "Contas a Pagar", icon: ArrowDownRight },
@@ -94,6 +98,7 @@ export const FIN_GRUPOS = [
   ] },
   { titulo: "Cadastros", itens: [
     { id: "bancos", label: "Bancos", icon: Landmark },
+    { id: "fornecedores", label: "Fornecedores", icon: Truck },
     { id: "categorias", label: "Categorias", icon: Tags },
     { id: "anexos", label: "Anexos", icon: Paperclip },
     { id: "lixeira", label: "Lixeira", icon: Trash2 },
@@ -119,7 +124,19 @@ export default function Financeiro({ finTab, setFinTab, go }) {
     setAvisoBaixa(r?.aviso || "");
   };
 
+  // Uma ponta de transferência não se edita nem se duplica sozinha.
+  const editar = (l) => {
+    if (ehTransferencia(l)) { window.alert("Este lançamento é uma ponta de uma transferência entre contas.\n\nPara corrigir, exclua a transferência em Financeiro → Transferências e registre de novo."); return; }
+    setLancModal(l);
+  };
+  const duplicar = (l) => {
+    if (ehTransferencia(l)) { window.alert("Para repetir uma transferência, use Financeiro → Transferências."); return; }
+    const { id: _id, boletoId: _b, cobrancaId: _c, grupoRecorrencia: _g, ...resto } = l;
+    setLancModal({ ...resto, descricao: `${l.descricao || ""} (cópia)`.trim() });
+  };
+
   const contas = store.contasDe(activeUnit);
+  const fornecedores = store.fornecedoresDe(activeUnit);
   const lancamentos = store.lancamentosDe(activeUnit).slice().sort((a, b) => chaveDoLancamento(b) - chaveDoLancamento(a) || diaDe(b.data) - diaDe(a.data));
   const clientesUnidade = store.clientesDe(unidadeAtiva?.nome);
 
@@ -130,8 +147,8 @@ export default function Financeiro({ finTab, setFinTab, go }) {
   const aReceber = _recebKpi.vencido.total + _recebKpi.a_vencer.total;
   const aReceberFuturo = _recebKpi.futuro.total;
   const aPagar = lancamentos.filter((l) => l.tipo === "saida" && l.status === "previsto").reduce((s, l) => s + l.valor, 0);
-  const entradasMes = lancamentos.filter((l) => noPeriodo(l, ANO_ATUAL, MES_ATUAL) && l.tipo === "entrada" && l.status === "pago").reduce((s, l) => s + l.valor, 0);
-  const saidasMes = lancamentos.filter((l) => noPeriodo(l, ANO_ATUAL, MES_ATUAL) && l.tipo === "saida" && l.status === "pago").reduce((s, l) => s + l.valor, 0);
+  const entradasMes = semTransferencias(lancamentos).filter((l) => noPeriodo(l, ANO_ATUAL, MES_ATUAL) && l.tipo === "entrada" && l.status === "pago").reduce((s, l) => s + l.valor, 0);
+  const saidasMes = semTransferencias(lancamentos).filter((l) => noPeriodo(l, ANO_ATUAL, MES_ATUAL) && l.tipo === "saida" && l.status === "pago").reduce((s, l) => s + l.valor, 0);
   const resultadoMes = entradasMes - saidasMes;
 
   const secaoAtual = FIN_GRUPOS.flatMap((g) => g.itens).find((i) => i.id === tab);
@@ -183,12 +200,14 @@ export default function Financeiro({ finTab, setFinTab, go }) {
             onExcluir={(l) => store.removeLancamento(l.id)}
           />
         )}
+        {tab === "transferencias" && <Transferencias contas={contas} lancamentos={lancamentos} store={store} activeUnit={activeUnit} />}
+        {tab === "fornecedores" && <Fornecedores store={store} activeUnit={activeUnit} lancamentos={lancamentos} />}
         {tab === "contratos" && <Contratos store={store} activeUnit={activeUnit} clientesUnidade={clientesUnidade} />}
         {tab === "confirmacoes" && <ConfirmacoesEmail unidadeId={activeUnit} />}
         {tab === "extrato" && <Extrato contas={contas} lancamentos={lancamentos}
           onAbrir={setDetalheLanc}
-          onEditar={(l) => setLancModal(l)}
-          onDuplicar={(l) => { const { id: _id, boletoId: _b, cobrancaId: _c, grupoRecorrencia: _g, ...resto } = l; setLancModal({ ...resto, descricao: `${l.descricao || ""} (cópia)`.trim() }); }}
+          onEditar={editar}
+          onDuplicar={duplicar}
           onExcluir={(l) => { if (window.confirm(`Enviar o lançamento "${l.descricao || l.categoria || ""}" para a lixeira?\n\nEle sai das telas, mas pode ser restaurado em Financeiro → Lixeira.`)) store.removeLancamento(l.id); }}
           onRemoverImportados={(contaId) => store.removerImportados(activeUnit, contaId)} />}
         {tab === "controladoria" && <Controladoria lancamentos={lancamentos} contas={contas} store={store} activeUnit={activeUnit} unidadeNome={unidadeAtiva?.nome} />}
@@ -247,7 +266,7 @@ export default function Financeiro({ finTab, setFinTab, go }) {
           contas={contas}
           boleto={detalheLanc.boletoId ? store.boletos.find((b) => b.id === detalheLanc.boletoId) : null}
           onClose={() => setDetalheLanc(null)}
-          onEditar={() => { setLancModal(detalheLanc); setDetalheLanc(null); }}
+          onEditar={() => { editar(detalheLanc); setDetalheLanc(null); }}
           onBaixar={() => { darBaixa(detalheLanc); setDetalheLanc(null); }}
           emissaoAtiva={!!store.configFiscalDe(activeUnit)?.emissaoAtiva}
           onEmitirNota={(dados) => store.emitirNFSe(activeUnit, dados)}
@@ -618,7 +637,7 @@ function VisaoGeral({ lancamentos, onAbrir }) {
   const [ano, setAno] = useState(ANO_ATUAL);
   const recentes = lancamentos.slice(0, 6);
   const fluxo = MESES.map((label, m) => {
-    const doMes = lancamentos.filter((l) => noPeriodo(l, ano, m));
+    const doMes = semTransferencias(lancamentos).filter((l) => noPeriodo(l, ano, m));
     const e = doMes.filter((l) => l.tipo === "entrada").reduce((s, l) => s + l.valor, 0);
     const sa = doMes.filter((l) => l.tipo === "saida").reduce((s, l) => s + l.valor, 0);
     return { label, entrada: e, saida: sa, saldo: e - sa };
@@ -1455,8 +1474,10 @@ function Extrato({ contas, lancamentos, onAbrir, onEditar, onDuplicar, onExcluir
   let run = saldoAbertura;
   const linhas = movs.map((l) => { run += l.tipo === "entrada" ? l.valor : -l.valor; return { ...l, saldoCorrente: run, contaNome: nomeConta(l.contaId) }; });
   const saldoFimPeriodo = run;
-  const totalEntradas = movs.reduce((s, l) => s + (l.tipo === "entrada" ? l.valor : 0), 0);
-  const totalSaidas = movs.reduce((s, l) => s + (l.tipo === "saida" ? l.valor : 0), 0);
+  // Vendo todas as contas, transferência não é entrada nem saída; vendo uma conta, é.
+  const paraTotais = (lista) => (todos ? semTransferencias(lista) : lista);
+  const totalEntradas = paraTotais(movs).reduce((s, l) => s + (l.tipo === "entrada" ? l.valor : 0), 0);
+  const totalSaidas = paraTotais(movs).reduce((s, l) => s + (l.tipo === "saida" ? l.valor : 0), 0);
   const saldoAtual = contasEscopo.reduce((s, c) => s + saldoAtualConta(c, lancamentos), 0);
   const previstos = lancamentos.filter((l) => idsEscopo.has(l.contaId) && l.status === "previsto");
   const qtdImportados = lancamentos.filter((l) => idsEscopo.has(l.contaId) && l.origem === "importacao").length;
@@ -1467,8 +1488,8 @@ function Extrato({ contas, lancamentos, onAbrir, onEditar, onDuplicar, onExcluir
     (tipoFiltro === "todos" || l.tipo === (tipoFiltro === "entradas" ? "entrada" : "saida")) &&
     (!termo || `${l.descricao || ""} ${l.categoria || ""} ${l.subcategoria || ""} ${l.contaNome} ${l.valor}`.toLowerCase().includes(termo)));
   const filtroExib = tipoFiltro !== "todos" || !!termo;
-  const fEntradas = visiveis.reduce((s, l) => s + (l.tipo === "entrada" ? l.valor : 0), 0);
-  const fSaidas = visiveis.reduce((s, l) => s + (l.tipo === "saida" ? l.valor : 0), 0);
+  const fEntradas = paraTotais(visiveis).reduce((s, l) => s + (l.tipo === "entrada" ? l.valor : 0), 0);
+  const fSaidas = paraTotais(visiveis).reduce((s, l) => s + (l.tipo === "saida" ? l.valor : 0), 0);
 
   const desfazerImport = () => {
     if (!qtdImportados || todos) return;
@@ -1668,7 +1689,7 @@ function calcDRE(lancs, categorias) {
     const cg = (b.cats[c.nome] ||= { total: 0, subs: {} });
     (c.subs || []).forEach((s) => { if (!(s in cg.subs)) cg.subs[s] = 0; });
   });
-  lancs.forEach((l) => {
+  semTransferencias(lancs).forEach((l) => {
     const cat = categorias.find((c) => c.nome === l.categoria);
     // Fallback: se a categoria do lançamento não existe mais no plano (ex.: era o
     // nome de uma seção — default antigo, substituído por categorias novas),
@@ -3421,7 +3442,7 @@ function Provisao({ store, activeUnit, lancamentos = [], categorias = [], unidad
   // Base da provisão: lançamentos PREVISTOS (já incluem contratos recorrentes e
   // despesas recorrentes). Opcionalmente soma os realizados (pagos) p/ ver a
   // projeção total do ano.
-  const base = lancamentos.filter((l) => anoDoLancamento(l) === anoSel && (incluirRealizado ? true : l.status === "previsto"));
+  const base = semTransferencias(lancamentos).filter((l) => anoDoLancamento(l) === anoSel && (incluirRealizado ? true : l.status === "previsto"));
 
   const linhasMes = MESES.map((lbl, m) => {
     const rec = base.filter((l) => l.tipo === "entrada" && l.mes === m).reduce((s, l) => s + l.valor, 0);

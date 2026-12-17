@@ -8,7 +8,7 @@
 -- Policies RESTRITIVAS: somam um AND à policy atual, que fica como está. As
 -- outras entidades não mudam. Edge Functions usam service_role e não passam aqui.
 --
--- Para desfazer: drop das quatro policies e da função.
+-- Para desfazer: drop das cinco policies e da função.
 
 create or replace function public.lancamento_da_operacao(p_doc jsonb)
 returns boolean
@@ -73,6 +73,21 @@ create policy "app_state: lancamentos delete" on public.app_state
   as restrictive for delete
   using (
     entity <> 'lancamentos'
+    or public.is_platform_admin()
+    or public.is_unidade_financeiro(unidade_id)
+  );
+
+-- Fornecedores (nome, dados bancários, Pix) são só do financeiro.
+drop policy if exists "app_state: fornecedores financeiro" on public.app_state;
+create policy "app_state: fornecedores financeiro" on public.app_state
+  as restrictive for all
+  using (
+    entity <> 'fornecedores'
+    or public.is_platform_admin()
+    or public.is_unidade_financeiro(unidade_id)
+  )
+  with check (
+    entity <> 'fornecedores'
     or public.is_platform_admin()
     or public.is_unidade_financeiro(unidade_id)
   );
