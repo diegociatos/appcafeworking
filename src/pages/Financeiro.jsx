@@ -4,15 +4,21 @@ import {
   Wallet, TrendingUp, Landmark, BarChart3, FileText, Tags,
   Plus, Edit3, Trash2, Check, X, ArrowUpRight, ArrowDownRight, Receipt, Paperclip, Download, Barcode, Copy, QrCode,
   FileSignature, RefreshCw, AlertTriangle, Upload, CheckCircle2, AlertCircle, MessageSquare, Phone, CreditCard, PiggyBank, ExternalLink, Mail,
-  Eye, SlidersHorizontal, Search, ListChecks,
+  Eye, SlidersHorizontal, Search, ListChecks, ArrowLeftRight, Truck,
 } from "lucide-react";
+import Transferencias from "./financeiro/Transferencias.jsx";
+import Fornecedores from "./financeiro/Fornecedores.jsx";
+import FluxoProjetado from "./financeiro/FluxoProjetado.jsx";
+import ContasPR, { BaixaModal } from "./financeiro/ContasPR.jsx";
+import { ehTransferencia, semTransferencias } from "../lib/transferencias.js";
+import { calcularEncargos } from "../lib/encargos.js";
 import { Card, Badge, Btn, PageHead, Modal, Field, Empty, FileInput } from "../components/ui.jsx";
 import { C, serif, sans, fmt, fmtShort, inp } from "../lib/theme.js";
 import { useStore, SECOES, COBRANCA_TEMPLATE_DEFAULT, MODO_REAL } from "../lib/store.jsx";
 import {
   getCurrentCompetencia, anoDoLancamento, chaveDoLancamento, noPeriodo, anosDisponiveis, competenciaComAno,
 } from "../lib/dateUtils.js";
-import { resumoRecebiveis, hojeSP, ehNaoComercial, dataCaixa, mesesSemProvisao, vencimentosAte } from "../lib/financeiro.js";
+import { resumoRecebiveis, hojeSP, ehNaoComercial, dataCaixa, mesesSemProvisao, vencimentosAte, vencimentoReal, dataValidaCompleta } from "../lib/financeiro.js";
 import { gerarModeloFluxo, lerPlanilhaFluxo, validarLinhas, exportarExtratoExcel, exportarProvisaoExcel } from "../lib/fluxoImport.js";
 import { resumoOnline, cobrancasJaLancadas, competenciaDaCobranca, situacaoCobranca, hojeBRT, repassesDoAno, extratoGarantia, ROTULO_GARANTIA } from "../lib/recebimentosOnline.js";
 import { fetchGarantiasDb } from "../lib/supabaseDb.js";
@@ -75,6 +81,7 @@ export const FIN_GRUPOS = [
     { id: "faturamento", label: "Faturamento CafeWorking", icon: Receipt },
     { id: "pendencias", label: "Pendências", icon: AlertCircle },
     { id: "extrato", label: "Fluxo de Caixa", icon: Wallet },
+    { id: "transferencias", label: "Transferências", icon: ArrowLeftRight },
     { id: "conciliacao", label: "Conciliação bancária", icon: ListChecks },
     { id: "receber", label: "Contas a Receber", icon: ArrowUpRight },
     { id: "pagar", label: "Contas a Pagar", icon: ArrowDownRight },
@@ -94,6 +101,7 @@ export const FIN_GRUPOS = [
   ] },
   { titulo: "Cadastros", itens: [
     { id: "bancos", label: "Bancos", icon: Landmark },
+    { id: "fornecedores", label: "Fornecedores", icon: Truck },
     { id: "categorias", label: "Categorias", icon: Tags },
     { id: "anexos", label: "Anexos", icon: Paperclip },
     { id: "lixeira", label: "Lixeira", icon: Trash2 },
@@ -111,15 +119,29 @@ export default function Financeiro({ finTab, setFinTab, go }) {
   const [detalheLanc, setDetalheLanc] = useState(null);
   const [importOpen, setImportOpen] = useState(false);
   const [avisoBaixa, setAvisoBaixa] = useState("");
+  const [baixaDe, setBaixaDe] = useState(null);
+  const [modoFluxo, setModoFluxo] = useState("realizado");
 
   // Baixa manual = registro contábil. Boleto/cobrança real não é tocado (o banco
   // baixa quando confirma o pagamento), sem e-mail de pago e sem nota automática.
-  const darBaixa = (l) => {
-    const r = store.darBaixaLancamento(l.id);
+  const darBaixa = (l, dados, encargos) => {
+    const r = store.darBaixaLancamento(l.id, dados, encargos);
     setAvisoBaixa(r?.aviso || "");
   };
 
+  // Uma ponta de transferência não se edita nem se duplica sozinha.
+  const editar = (l) => {
+    if (ehTransferencia(l)) { window.alert("Este lançamento é uma ponta de uma transferência entre contas.\n\nPara corrigir, exclua a transferência em Financeiro → Transferências e registre de novo."); return; }
+    setLancModal(l);
+  };
+  const duplicar = (l) => {
+    if (ehTransferencia(l)) { window.alert("Para repetir uma transferência, use Financeiro → Transferências."); return; }
+    const { id: _id, boletoId: _b, cobrancaId: _c, grupoRecorrencia: _g, ...resto } = l;
+    setLancModal({ ...resto, descricao: `${l.descricao || ""} (cópia)`.trim() });
+  };
+
   const contas = store.contasDe(activeUnit);
+  const fornecedores = store.fornecedoresDe(activeUnit);
   const lancamentos = store.lancamentosDe(activeUnit).slice().sort((a, b) => chaveDoLancamento(b) - chaveDoLancamento(a) || diaDe(b.data) - diaDe(a.data));
   const clientesUnidade = store.clientesDe(unidadeAtiva?.nome);
 
@@ -130,8 +152,8 @@ export default function Financeiro({ finTab, setFinTab, go }) {
   const aReceber = _recebKpi.vencido.total + _recebKpi.a_vencer.total;
   const aReceberFuturo = _recebKpi.futuro.total;
   const aPagar = lancamentos.filter((l) => l.tipo === "saida" && l.status === "previsto").reduce((s, l) => s + l.valor, 0);
-  const entradasMes = lancamentos.filter((l) => noPeriodo(l, ANO_ATUAL, MES_ATUAL) && l.tipo === "entrada" && l.status === "pago").reduce((s, l) => s + l.valor, 0);
-  const saidasMes = lancamentos.filter((l) => noPeriodo(l, ANO_ATUAL, MES_ATUAL) && l.tipo === "saida" && l.status === "pago").reduce((s, l) => s + l.valor, 0);
+  const entradasMes = semTransferencias(lancamentos).filter((l) => noPeriodo(l, ANO_ATUAL, MES_ATUAL) && l.tipo === "entrada" && l.status === "pago").reduce((s, l) => s + l.valor, 0);
+  const saidasMes = semTransferencias(lancamentos).filter((l) => noPeriodo(l, ANO_ATUAL, MES_ATUAL) && l.tipo === "saida" && l.status === "pago").reduce((s, l) => s + l.valor, 0);
   const resultadoMes = entradasMes - saidasMes;
 
   const secaoAtual = FIN_GRUPOS.flatMap((g) => g.itens).find((i) => i.id === tab);
@@ -173,22 +195,41 @@ export default function Financeiro({ finTab, setFinTab, go }) {
         {tab === "visao" && <VisaoGeral lancamentos={lancamentos} contas={contas} onAbrir={setDetalheLanc} />}
         {tab === "pendencias" && <Pendencias lancamentos={lancamentos} store={store} activeUnit={activeUnit} clientesUnidade={clientesUnidade} irPara={setFinTab} />}
         {(tab === "receber" || tab === "pagar") && (
-          <Contas
+          <ContasPR
+            key={tab}
             lancamentos={lancamentos}
+            contas={contas}
+            unidadeNome={unidadeAtiva?.nome}
+            nomes={Object.fromEntries((tab === "receber" ? clientesUnidade : fornecedores).map((p) => [p.id, p.nome]))}
             tipo={tab === "receber" ? "entrada" : "saida"}
             onNova={(tipo) => setContaPRModal({ tipo })}
             onAbrir={setDetalheLanc}
             onBaixar={darBaixa}
-            onEditar={(l) => setLancModal(l)}
+            onEditar={editar}
             onExcluir={(l) => store.removeLancamento(l.id)}
+            saldoPrevisto={lancamentos.reduce((s, l) => s + (l.status !== "previsto" ? 0 : l.tipo === "entrada" ? l.valor : -l.valor), 0)}
           />
         )}
+        {tab === "transferencias" && <Transferencias contas={contas} lancamentos={lancamentos} store={store} activeUnit={activeUnit} />}
+        {tab === "fornecedores" && <Fornecedores store={store} activeUnit={activeUnit} lancamentos={lancamentos} />}
         {tab === "contratos" && <Contratos store={store} activeUnit={activeUnit} clientesUnidade={clientesUnidade} />}
         {tab === "confirmacoes" && <ConfirmacoesEmail unidadeId={activeUnit} />}
-        {tab === "extrato" && <Extrato contas={contas} lancamentos={lancamentos}
+        {tab === "extrato" && (
+          <div style={{ display: "inline-flex", background: C.cream, borderRadius: 10, padding: 3, gap: 2, marginBottom: 14 }}>
+            {[["realizado", "Realizado"], ["projetado", "Projetado"]].map(([v, lb]) => (
+              <button key={v} type="button" onClick={() => setModoFluxo(v)} aria-pressed={modoFluxo === v} className="cw-btn"
+                style={{ padding: "7px 16px", borderRadius: 8, fontSize: 13, fontWeight: 600, border: "none", background: modoFluxo === v ? C.white : "transparent", color: modoFluxo === v ? C.cafe : C.text3, boxShadow: modoFluxo === v ? "0 1px 3px rgba(0,0,0,.08)" : "none" }}>{lb}</button>
+            ))}
+          </div>
+        )}
+        {tab === "extrato" && modoFluxo === "projetado" && (
+          <FluxoProjetado contas={contas} lancamentos={lancamentos} saldoDaConta={saldoAtualConta} onAbrir={setDetalheLanc}
+            nomes={Object.fromEntries([...clientesUnidade, ...fornecedores].map((p) => [p.id, p.nome]))} />
+        )}
+        {tab === "extrato" && modoFluxo === "realizado" && <Extrato contas={contas} lancamentos={lancamentos}
           onAbrir={setDetalheLanc}
-          onEditar={(l) => setLancModal(l)}
-          onDuplicar={(l) => { const { id: _id, boletoId: _b, cobrancaId: _c, grupoRecorrencia: _g, ...resto } = l; setLancModal({ ...resto, descricao: `${l.descricao || ""} (cópia)`.trim() }); }}
+          onEditar={editar}
+          onDuplicar={duplicar}
           onExcluir={(l) => { if (window.confirm(`Enviar o lançamento "${l.descricao || l.categoria || ""}" para a lixeira?\n\nEle sai das telas, mas pode ser restaurado em Financeiro → Lixeira.`)) store.removeLancamento(l.id); }}
           onRemoverImportados={(contaId) => store.removerImportados(activeUnit, contaId)} />}
         {tab === "controladoria" && <Controladoria lancamentos={lancamentos} contas={contas} store={store} activeUnit={activeUnit} unidadeNome={unidadeAtiva?.nome} />}
@@ -211,7 +252,7 @@ export default function Financeiro({ finTab, setFinTab, go }) {
 
       {lancModal && (
         <Modal title={lancModal.id ? "Editar lançamento" : "Novo lançamento"} onClose={() => setLancModal(null)}>
-          <LancamentoForm inicial={lancModal} contas={contas} categorias={categorias} clientes={clientesUnidade}
+          <LancamentoForm inicial={lancModal} contas={contas} categorias={categorias} clientes={clientesUnidade} fornecedores={fornecedores}
             onSave={(d) => { if (lancModal.id) store.updateLancamento(lancModal.id, d); else store.addLancamento(activeUnit, d); setLancModal(null); }} />
         </Modal>
       )}
@@ -236,10 +277,15 @@ export default function Financeiro({ finTab, setFinTab, go }) {
             contas={contas}
             categorias={categorias}
             clientes={clientesUnidade}
+            fornecedores={fornecedores}
             bankAccounts={store.bankAccountsDe(activeUnit)}
             onSave={(base, meses, boletoCfg) => { store.addContaRecorrente(activeUnit, base, meses, boletoCfg); setContaPRModal(null); }}
           />
         </Modal>
+      )}
+      {baixaDe && (
+        <BaixaModal lanc={baixaDe} contas={contas} onClose={() => setBaixaDe(null)}
+          onConfirmar={(dados, extra) => { darBaixa(baixaDe, dados, extra); setBaixaDe(null); }} />
       )}
       {detalheLanc && (
         <LancamentoDetalhe
@@ -247,8 +293,8 @@ export default function Financeiro({ finTab, setFinTab, go }) {
           contas={contas}
           boleto={detalheLanc.boletoId ? store.boletos.find((b) => b.id === detalheLanc.boletoId) : null}
           onClose={() => setDetalheLanc(null)}
-          onEditar={() => { setLancModal(detalheLanc); setDetalheLanc(null); }}
-          onBaixar={() => { darBaixa(detalheLanc); setDetalheLanc(null); }}
+          onEditar={() => { editar(detalheLanc); setDetalheLanc(null); }}
+          onBaixar={() => { setBaixaDe(detalheLanc); setDetalheLanc(null); }}
           emissaoAtiva={!!store.configFiscalDe(activeUnit)?.emissaoAtiva}
           onEmitirNota={(dados) => store.emitirNFSe(activeUnit, dados)}
           onExcluir={() => { if (window.confirm("Enviar este lançamento para a lixeira?\n\nEle sai das telas, mas pode ser restaurado em Financeiro → Lixeira.")) { store.removeLancamento(detalheLanc.id); setDetalheLanc(null); } }}
@@ -618,7 +664,7 @@ function VisaoGeral({ lancamentos, onAbrir }) {
   const [ano, setAno] = useState(ANO_ATUAL);
   const recentes = lancamentos.slice(0, 6);
   const fluxo = MESES.map((label, m) => {
-    const doMes = lancamentos.filter((l) => noPeriodo(l, ano, m));
+    const doMes = semTransferencias(lancamentos).filter((l) => noPeriodo(l, ano, m));
     const e = doMes.filter((l) => l.tipo === "entrada").reduce((s, l) => s + l.valor, 0);
     const sa = doMes.filter((l) => l.tipo === "saida").reduce((s, l) => s + l.valor, 0);
     return { label, entrada: e, saida: sa, saldo: e - sa };
@@ -658,97 +704,7 @@ function VisaoGeral({ lancamentos, onAbrir }) {
   );
 }
 
-// ===== CONTAS A PAGAR / RECEBER ===========================================
-function Contas({ lancamentos, tipo, onNova, onAbrir, onBaixar, onEditar, onExcluir }) {
-  const [busca, setBusca] = useState("");
-  const previstos = lancamentos.filter((l) => l.status === "previsto");
-  const ordena = (a, b) => chaveDoLancamento(a) - chaveDoLancamento(b) || diaDe(a.data) - diaDe(b.data);
-  const receber = previstos.filter((l) => l.tipo === "entrada").sort(ordena);
-  const pagar = previstos.filter((l) => l.tipo === "saida").sort(ordena);
-  const totalRec = receber.reduce((s, l) => s + l.valor, 0);
-  const totalPag = pagar.reduce((s, l) => s + l.valor, 0);
-
-  const Lista = ({ titulo, itens, total, cor, tipo, qtdTotal, filtrando, somaFiltrada }) => (
-    <Card style={{ padding: 0, overflow: "hidden" }}>
-      <div style={{ padding: "14px 18px", borderBottom: `1px solid ${C.border2}`, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-        <div>
-          <div style={{ fontFamily: serif, fontSize: 18, color: cor }}>{titulo}</div>
-          <div style={{ fontSize: 18, fontFamily: serif, color: cor }}>{fmt(total)}</div>
-        </div>
-        <Btn onClick={() => onNova(tipo)} style={{ padding: "8px 12px", fontSize: 13, background: cor }}>
-          <Plus size={15} /> Nova
-        </Btn>
-      </div>
-      {/* busca local: cliente, descrição, categoria ou valor */}
-      <div style={{ display: "flex", gap: 10, alignItems: "center", padding: "10px 18px", borderBottom: `1px solid ${C.border2}`, background: "#fff" }}>
-        <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por cliente, descrição, categoria ou valor…"
-          style={{ ...inp, flex: 1, minWidth: 180, padding: "8px 12px", fontSize: 13 }} />
-        {filtrando && (
-          <button onClick={() => setBusca("")} className="cw-btn" style={{ fontSize: 12.5, color: C.text3, padding: "6px 8px", display: "flex", alignItems: "center", gap: 4 }}><X size={13} /> Limpar</button>
-        )}
-      </div>
-      {filtrando && (
-        <div style={{ padding: "8px 18px", fontSize: 12, color: C.text3, background: C.cream }}>{itens.length} de {qtdTotal} conta(s){itens.length ? ` · soma ${fmt(somaFiltrada)}` : ""}</div>
-      )}
-      {itens.length === 0 ? (
-        <Empty icon={Receipt} title={filtrando ? "Nada encontrado" : "Nada pendente"} sub={filtrando ? "Nenhuma conta com essa busca. Ajuste o texto." : `Sem contas a ${tipo === "entrada" ? "receber" : "pagar"}.`} />
-      ) : (
-        itens.map((l, i) => (
-          <div key={l.id} onClick={() => onAbrir && onAbrir(l)} title="Ver lançamento completo" style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 18px", borderBottom: i < itens.length - 1 ? `1px solid ${C.border2}` : "none", cursor: "pointer" }}>
-            <div style={{ textAlign: "center", minWidth: 38 }}>
-              <div style={{ fontSize: 11, fontWeight: 700, color: cor }}>{mesAnoCurto(l)}</div>
-              <div style={{ fontSize: 10, color: C.text4 }}>{(l.data || "").slice(0, 2) || "—"}</div>
-            </div>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                <span style={{ fontSize: 13.5, fontWeight: 600 }}>{l.descricao}</span>
-                {l.grupoRecorrencia && <Badge color={C.teal}>Recorrente</Badge>}
-                {l.boletoId && <span title="Boleto emitido" style={{ display: "inline-flex" }}><Barcode size={13} color={C.cafe} /></span>}
-                {l.anexo && <Paperclip size={12} color={C.text4} />}
-              </div>
-              <div style={{ fontSize: 11, color: C.text3 }}>{l.categoria}{l.subcategoria ? ` › ${l.subcategoria}` : ""}</div>
-            </div>
-            <div style={{ fontFamily: serif, fontSize: 15, color: cor, minWidth: 84, textAlign: "right" }}>{fmt(l.valor)}</div>
-            <div style={{ display: "flex", gap: 2 }} onClick={(e) => e.stopPropagation()}>
-              <button onClick={() => onBaixar(l)} title="Dar baixa (marcar pago/recebido)" className="cw-btn" style={{ color: C.green, padding: 5 }}><Check size={15} /></button>
-              <button onClick={() => onEditar(l)} title="Editar" className="cw-btn" style={{ color: C.text3, padding: 5 }}><Edit3 size={14} /></button>
-              <button onClick={() => onExcluir(l)} title="Excluir" className="cw-btn" style={{ color: C.red, padding: 5 }}><Trash2 size={14} /></button>
-            </div>
-          </div>
-        ))
-      )}
-    </Card>
-  );
-
-  const ehReceber = tipo === "entrada";
-  const itens = ehReceber ? receber : pagar;
-  const total = ehReceber ? totalRec : totalPag;
-  const cor = ehReceber ? C.green : C.red;
-
-  // Busca local da lista: por cliente, descrição, categoria ou valor. A descrição
-  // já traz o nome do cliente (ex.: "Reserva Reunião Small · Luiz Alberto…").
-  const termo = busca.trim().toLowerCase();
-  const itensFiltrados = termo
-    ? itens.filter((l) => `${l.descricao || ""} ${l.categoria || ""} ${l.subcategoria || ""} ${l.clienteNome || ""} ${l.valor}`.toLowerCase().includes(termo))
-    : itens;
-  const totalFiltrado = itensFiltrados.reduce((s, l) => s + l.valor, 0);
-
-  return (
-    <>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))", gap: 16, marginBottom: 18 }}>
-        <Kpi label={ehReceber ? "Total a receber" : "Total a pagar"} valor={total} icon={ehReceber ? ArrowUpRight : ArrowDownRight} cor={cor} sub={`${itens.length} contas`} />
-        <Kpi label="Saldo previsto" valor={totalRec - totalPag} icon={TrendingUp} cor={totalRec - totalPag >= 0 ? C.green : C.red} sub="A receber − a pagar" />
-      </div>
-      <div style={{ fontSize: 12, color: C.text3, marginBottom: 14, fontStyle: "italic" }}>
-        💡 Contas previstas (inclusive recorrentes) entram no DRE por <b>competência</b>, e saem do caixa só ao dar baixa.
-      </div>
-      <Lista titulo={ehReceber ? "Contas a receber" : "Contas a pagar"} itens={itensFiltrados} total={total} cor={cor} tipo={tipo}
-        qtdTotal={itens.length} filtrando={!!termo} somaFiltrada={totalFiltrado} />
-    </>
-  );
-}
-
-function ContaPRForm({ inicialTipo, contas, categorias, bankAccounts = [], clientes = [], onSave }) {
+function ContaPRForm({ inicialTipo, contas, categorias, bankAccounts = [], clientes = [], fornecedores = [], onSave }) {
   const tipo = inicialTipo;
   const ehReceber = tipo === "entrada";
   const permite = (secaoKey) => {
@@ -760,7 +716,7 @@ function ContaPRForm({ inicialTipo, contas, categorias, bankAccounts = [], clien
   const [f, setF] = useState(() => {
     const cat = cats[0]?.nome || "";
     return {
-      descricao: "", categoria: cat, subcategoria: subsDe(cat)[0] || "", valor: 0, contaId: contas[0]?.id || "", dataVencimento: "", dataPagamento: "", mesInicial: MES_ATUAL, anoInicial: ANO_ATUAL, recorrencia: "unica", nMeses: 6, clienteId: "",
+      descricao: "", categoria: cat, subcategoria: subsDe(cat)[0] || "", valor: 0, contaId: contas[0]?.id || "", dataVencimento: "", dataPagamento: "", mesInicial: MES_ATUAL, anoInicial: ANO_ATUAL, recorrencia: "unica", nMeses: 6, clienteId: "", fornecedorId: "",
       // Boleto (só conta a receber, só na demonstração). Liga se houver conta bancária.
       gerarBoleto: !MODO_REAL && ehReceber && bankAccounts.length > 0,
       bankAccountId: bankAccounts[0]?.id || "",
@@ -776,6 +732,7 @@ function ContaPRForm({ inicialTipo, contas, categorias, bankAccounts = [], clien
     const clienteId = ehReceber ? (f.clienteId || null) : null;
     const clienteNome = clienteId ? (clientes.find((c) => c.id === clienteId)?.nome || "") : null;
     const pago = !!f.dataPagamento.trim();
+    if (pago && !dataValidaCompleta(f.dataPagamento)) { window.alert("A data de pagamento não é válida. Use DD/MM/AAAA (ex.: 15/12/2026) ou deixe em branco se a conta ainda não foi paga."); return; }
     // Data "oficial" do lançamento: pagamento (se já pago) senão vencimento.
     const data = f.dataPagamento || f.dataVencimento;
     const base = {
@@ -783,6 +740,7 @@ function ContaPRForm({ inicialTipo, contas, categorias, bankAccounts = [], clien
       data, dataVencimento: f.dataVencimento, dataPagamento: f.dataPagamento || "",
       status: pago ? "pago" : "previsto",
       recorrente: f.recorrencia === "mensal", clienteId, clienteNome, ano: f.anoInicial,
+      ...(!ehReceber && f.fornecedorId ? { fornecedorId: f.fornecedorId } : {}),
     };
     // Com o ano gravado, a recorrência pode passar de dezembro (12, 13… = jan, fev do ano seguinte).
     const start = f.mesInicial;
@@ -809,6 +767,15 @@ function ContaPRForm({ inicialTipo, contas, categorias, bankAccounts = [], clien
             <option value="">— sem cliente —</option>
             {clientes.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
           </select>
+        </Field>
+      )}
+      {!ehReceber && (
+        <Field label="Fornecedor (opcional)">
+          <select value={f.fornecedorId} onChange={(e) => setF({ ...f, fornecedorId: e.target.value })} style={inp}>
+            <option value="">— sem fornecedor —</option>
+            {fornecedores.map((x) => <option key={x.id} value={x.id}>{x.nome}</option>)}
+          </select>
+          {fornecedores.length === 0 && <div style={{ fontSize: 11, color: C.text4, marginTop: 4 }}>Cadastre em Pagamentos → Fornecedores para escolher aqui.</div>}
         </Field>
       )}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
@@ -864,7 +831,7 @@ function ContaPRForm({ inicialTipo, contas, categorias, bankAccounts = [], clien
       </Field>
       {f.recorrencia === "mensal" && (
         <Field label="Repetir por quantos meses">
-          <input type="number" min="1" max="12" value={f.nMeses} onChange={(e) => setF({ ...f, nMeses: Math.max(1, Math.min(12, +e.target.value)) })} style={inp} />
+          <input type="number" min="1" max="60" value={f.nMeses} onChange={(e) => setF({ ...f, nMeses: Math.max(1, Math.min(60, +e.target.value)) })} style={inp} />
           <div style={{ fontSize: 11, color: C.text4, marginTop: 5 }}>
             Gera {f.nMeses} lançamentos previstos (provisionados no DRE), de {MESES[f.mesInicial]}/{f.anoInicial} a {MESES[(f.mesInicial + f.nMeses - 1) % 12]}/{f.anoInicial + Math.floor((f.mesInicial + f.nMeses - 1) / 12)}.
           </div>
@@ -1455,8 +1422,10 @@ function Extrato({ contas, lancamentos, onAbrir, onEditar, onDuplicar, onExcluir
   let run = saldoAbertura;
   const linhas = movs.map((l) => { run += l.tipo === "entrada" ? l.valor : -l.valor; return { ...l, saldoCorrente: run, contaNome: nomeConta(l.contaId) }; });
   const saldoFimPeriodo = run;
-  const totalEntradas = movs.reduce((s, l) => s + (l.tipo === "entrada" ? l.valor : 0), 0);
-  const totalSaidas = movs.reduce((s, l) => s + (l.tipo === "saida" ? l.valor : 0), 0);
+  // Vendo todas as contas, transferência não é entrada nem saída; vendo uma conta, é.
+  const paraTotais = (lista) => (todos ? semTransferencias(lista) : lista);
+  const totalEntradas = paraTotais(movs).reduce((s, l) => s + (l.tipo === "entrada" ? l.valor : 0), 0);
+  const totalSaidas = paraTotais(movs).reduce((s, l) => s + (l.tipo === "saida" ? l.valor : 0), 0);
   const saldoAtual = contasEscopo.reduce((s, c) => s + saldoAtualConta(c, lancamentos), 0);
   const previstos = lancamentos.filter((l) => idsEscopo.has(l.contaId) && l.status === "previsto");
   const qtdImportados = lancamentos.filter((l) => idsEscopo.has(l.contaId) && l.origem === "importacao").length;
@@ -1467,8 +1436,8 @@ function Extrato({ contas, lancamentos, onAbrir, onEditar, onDuplicar, onExcluir
     (tipoFiltro === "todos" || l.tipo === (tipoFiltro === "entradas" ? "entrada" : "saida")) &&
     (!termo || `${l.descricao || ""} ${l.categoria || ""} ${l.subcategoria || ""} ${l.contaNome} ${l.valor}`.toLowerCase().includes(termo)));
   const filtroExib = tipoFiltro !== "todos" || !!termo;
-  const fEntradas = visiveis.reduce((s, l) => s + (l.tipo === "entrada" ? l.valor : 0), 0);
-  const fSaidas = visiveis.reduce((s, l) => s + (l.tipo === "saida" ? l.valor : 0), 0);
+  const fEntradas = paraTotais(visiveis).reduce((s, l) => s + (l.tipo === "entrada" ? l.valor : 0), 0);
+  const fSaidas = paraTotais(visiveis).reduce((s, l) => s + (l.tipo === "saida" ? l.valor : 0), 0);
 
   const desfazerImport = () => {
     if (!qtdImportados || todos) return;
@@ -1668,7 +1637,7 @@ function calcDRE(lancs, categorias) {
     const cg = (b.cats[c.nome] ||= { total: 0, subs: {} });
     (c.subs || []).forEach((s) => { if (!(s in cg.subs)) cg.subs[s] = 0; });
   });
-  lancs.forEach((l) => {
+  semTransferencias(lancs).forEach((l) => {
     const cat = categorias.find((c) => c.nome === l.categoria);
     // Fallback: se a categoria do lançamento não existe mais no plano (ex.: era o
     // nome de uma seção — default antigo, substituído por categorias novas),
@@ -2972,6 +2941,7 @@ function MeusRepasses({ cobrancas = [], conta, unidadeId }) {
 function Inadimplencia({ clientes = [], lancamentos = [], contas = [], categorias = [], store, activeUnit, go }) {
   const [modal, setModal] = useState(false);
   const [cobrar, setCobrar] = useState(null); // título { l, dias } em registro de cobrança
+  const [recebendo, setRecebendo] = useState(null); // título em baixa
   const [filtro, setFiltro] = useState("todos"); // todos | sem | hoje
   const [editarMsg, setEditarMsg] = useState(false);
   const [buscaInad, setBuscaInad] = useState("");
@@ -3049,7 +3019,11 @@ function Inadimplencia({ clientes = [], lancamentos = [], contas = [], categoria
   }
   const porCliente = [...porClienteMap.values()].sort((a, b) => b.total - a.total);
 
-  const marcarRecebido = (id) => { if (window.confirm("Marcar como RECEBIDO hoje?\n\nSai da inadimplência e entra no regime de caixa.")) store.updateLancamento(id, { status: "pago", dataPagamento: hojeBR }); };
+  const receber = (l, dados, encargos) => {
+    const r = store.darBaixaLancamento(l.id, dados, encargos);
+    if (r?.aviso) window.alert(r.aviso);
+  };
+  const encargosDe = (l) => calcularEncargos({ valor: l.valor, venc: vencimentoReal(l), hoje: hojeRef });
   const excluir = (id) => { if (window.confirm("Excluir este título de inadimplência? Esta ação não pode ser desfeita.")) store.removeLancamento(id); };
 
   // Régua de cobrança: registra contato e monta link de WhatsApp com a mensagem.
@@ -3079,7 +3053,24 @@ function Inadimplencia({ clientes = [], lancamentos = [], contas = [], categoria
 
   const Cel = ({ children, style }) => <div style={{ fontSize: 13, ...style }}>{children}</div>;
   const colCli = "1fr 110px 130px 140px";
-  const colTit = "1fr 104px 92px 108px 132px";
+  const colTit = "1fr 100px 84px 100px 108px 132px";
+  const exportarTitulos = async () => {
+    try {
+      const XLSX = await import("xlsx");
+      const aoa = [
+        ["Cliente", "Descrição", "Vencimento", "Dias de atraso", "Valor", "Multa", "Juros", "Valor atualizado", "Última cobrança"],
+        ...vencidosExib.map(({ l, dias }) => {
+          const e = encargosDe(l), uc = ultimaCobranca(l);
+          return [nomeCli(l), l.descricao || "", l.dataVencimento || l.data || "", dias, l.valor, e.multa, e.juros, e.total, uc ? `${uc.data} · ${uc.canal}` : ""];
+        }),
+      ];
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), "Inadimplência");
+      XLSX.writeFile(wb, `inadimplencia-${hojeBR.split("/").reverse().join("-")}.xlsx`);
+    } catch {
+      window.alert("Não foi possível gerar o Excel. Tente de novo.");
+    }
+  };
 
   return (
     <>
@@ -3256,6 +3247,7 @@ function Inadimplencia({ clientes = [], lancamentos = [], contas = [], categoria
                 Títulos vencidos ({vencidosExib.length}{(filtro !== "todos" || qi || faixaSel) ? ` de ${vencidos.length}` : ""})
                 {faixaSel && <button onClick={() => setFaixaSel(null)} className="cw-btn" title="Limpar faixa de atraso" style={{ fontSize: 11, fontWeight: 600, color: C.cafe, background: C.cafePale, border: "none", borderRadius: 999, padding: "3px 9px" }}>{faixaSel.lbl} ✕</button>}
               </span>
+              <Btn variant="soft" disabled={!vencidosExib.length} onClick={exportarTitulos}><Download size={15} /> Exportar Excel</Btn>
               <div style={{ display: "flex", background: C.cream, borderRadius: 9, padding: 3, gap: 2 }}>
                 {[["todos", "Todos"], ["sem", "Sem cobrança"], ["hoje", "A cobrar hoje"]].map(([v, lb]) => (
                   <button key={v} onClick={() => setFiltro(v)} className="cw-btn"
@@ -3263,9 +3255,9 @@ function Inadimplencia({ clientes = [], lancamentos = [], contas = [], categoria
                 ))}
               </div>
             </div>
-            <div style={{ overflowX: "auto" }}><div style={{ minWidth: 660 }}>
+            <div style={{ overflowX: "auto" }}><div style={{ minWidth: 780 }}>
               <div style={{ display: "grid", gridTemplateColumns: colTit, gap: 8, padding: "10px 18px", background: C.cream, fontSize: 11, fontWeight: 700, color: C.text3 }}>
-                <div>CLIENTE · DESCRIÇÃO</div><div style={{ textAlign: "right" }}>VENCIMENTO</div><div style={{ textAlign: "right" }}>ATRASO</div><div style={{ textAlign: "right" }}>VALOR</div><div style={{ textAlign: "right" }}>AÇÕES</div>
+                <div>CLIENTE · DESCRIÇÃO</div><div style={{ textAlign: "right" }}>VENCIMENTO</div><div style={{ textAlign: "right" }}>ATRASO</div><div style={{ textAlign: "right" }}>VALOR</div><div style={{ textAlign: "right" }} title="Valor com multa de 2% e juros de 1% ao mês, até hoje">ATUALIZADO</div><div style={{ textAlign: "right" }}>AÇÕES</div>
               </div>
               {vencidosExib.length === 0 && <div style={{ padding: 22, textAlign: "center", fontSize: 13, color: C.text4 }}>{qi ? "Nenhum título para esse cliente." : faixaSel ? `Nenhum título na faixa ${faixaSel.lbl}.` : filtro === "sem" ? "Todos os títulos já têm ao menos uma cobrança registrada." : filtro === "hoje" ? "Nenhum título pendente de cobrança hoje. 👏" : "Nenhum título."}</div>}
               {vencidosExib.map(({ l, dias }) => { const uc = ultimaCobranca(l); const temTel = !!telDe(l); return (
@@ -3278,10 +3270,11 @@ function Inadimplencia({ clientes = [], lancamentos = [], contas = [], categoria
                   <Cel style={{ textAlign: "right" }}>{l.dataVencimento || l.data || "—"}</Cel>
                   <Cel style={{ textAlign: "right" }}><Badge color={corAtraso(dias)}>{dias} dias</Badge></Cel>
                   <Cel style={{ textAlign: "right", fontWeight: 700, color: C.red }}>{fmt(l.valor)}</Cel>
+                  <Cel style={{ textAlign: "right", color: C.text2 }}>{(() => { const e = encargosDe(l); return <span title={`Multa ${fmt(e.multa)} · juros ${fmt(e.juros)}`}>{fmt(e.total)}</span>; })()}</Cel>
                   <Cel style={{ display: "flex", gap: 2, justifyContent: "flex-end" }}>
                     <button onClick={() => cobrarWhats(l, dias)} disabled={!temTel} className="cw-btn" title={temTel ? "Cobrar por WhatsApp (abre a conversa e registra)" : "Cliente sem telefone cadastrado"} style={{ color: temTel ? "#25863f" : C.text4, padding: 5, opacity: temTel ? 1 : 0.4 }}><MessageSquare size={15} /></button>
                     <button onClick={() => setCobrar({ l, dias })} className="cw-btn" title="Registrar cobrança (ligação, e-mail…)" style={{ color: C.cafe, padding: 5 }}><Phone size={15} /></button>
-                    <button onClick={() => marcarRecebido(l.id)} className="cw-btn" title="Marcar como recebido hoje" style={{ color: C.green, padding: 5 }}><Check size={16} /></button>
+                    <button onClick={() => setRecebendo(l)} className="cw-btn" title="Dar baixa (recebido)" style={{ color: C.green, padding: 5 }}><Check size={16} /></button>
                     <button onClick={() => excluir(l.id)} className="cw-btn" title="Excluir título" style={{ color: C.red, padding: 5 }}><Trash2 size={15} /></button>
                   </Cel>
                 </div>
@@ -3295,6 +3288,10 @@ function Inadimplencia({ clientes = [], lancamentos = [], contas = [], categoria
         <LancarInadimplenciaModal clientes={clientes} categorias={categorias} contas={contas}
           onClose={() => setModal(false)}
           onSave={(base) => { store.addLancamento(activeUnit, base); setModal(false); }} />
+      )}
+      {recebendo && (
+        <BaixaModal lanc={recebendo} contas={contas} onClose={() => setRecebendo(null)}
+          onConfirmar={(dados, extra) => { receber(recebendo, dados, extra); setRecebendo(null); }} />
       )}
       {cobrar && (
         <RegistrarCobrancaModal titulo={cobrar} nomeCli={nomeCli} historico={cobrar.l.cobrancas || []}
@@ -3421,7 +3418,7 @@ function Provisao({ store, activeUnit, lancamentos = [], categorias = [], unidad
   // Base da provisão: lançamentos PREVISTOS (já incluem contratos recorrentes e
   // despesas recorrentes). Opcionalmente soma os realizados (pagos) p/ ver a
   // projeção total do ano.
-  const base = lancamentos.filter((l) => anoDoLancamento(l) === anoSel && (incluirRealizado ? true : l.status === "previsto"));
+  const base = semTransferencias(lancamentos).filter((l) => anoDoLancamento(l) === anoSel && (incluirRealizado ? true : l.status === "previsto"));
 
   const linhasMes = MESES.map((lbl, m) => {
     const rec = base.filter((l) => l.tipo === "entrada" && l.mes === m).reduce((s, l) => s + l.valor, 0);
@@ -3602,7 +3599,7 @@ function Provisao({ store, activeUnit, lancamentos = [], categorias = [], unidad
 }
 
 // ===== FORMULÁRIOS =========================================================
-function LancamentoForm({ inicial, contas, categorias, clientes = [], onSave }) {
+function LancamentoForm({ inicial, contas, categorias, clientes = [], fornecedores = [], onSave }) {
   const permite = (secaoKey, tipo) => {
     const s = SECOES.find((x) => x.key === secaoKey);
     return !s || s.tipo === "ambos" || s.tipo === tipo;
@@ -3629,6 +3626,7 @@ function LancamentoForm({ inicial, contas, categorias, clientes = [], onSave }) 
       dataPagamento: init.dataPagamento || (init.status !== "previsto" ? (init.data || "") : ""),
       status: init.status || "pago",
       clienteId: init.clienteId || "",
+      fornecedorId: init.fornecedorId || "",
       pagadorNome: init.pagadorNome || "",
       anexo: init.anexo || null,
     };
@@ -3673,6 +3671,14 @@ function LancamentoForm({ inicial, contas, categorias, clientes = [], onSave }) 
             {clientes.length === 0 && <div style={{ fontSize: 11, color: C.text4, marginTop: 4 }}>Nenhum cliente cadastrado nesta unidade ainda.</div>}
           </Field>
         </>
+      )}
+      {f.tipo === "saida" && (
+        <Field label="Fornecedor (opcional)">
+          <select value={f.fornecedorId} onChange={(e) => setF({ ...f, fornecedorId: e.target.value })} style={inp}>
+            <option value="">— sem fornecedor —</option>
+            {fornecedores.map((x) => <option key={x.id} value={x.id}>{x.nome}</option>)}
+          </select>
+        </Field>
       )}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
         <Field label="Valor (R$)">
@@ -3730,7 +3736,7 @@ function LancamentoForm({ inicial, contas, categorias, clientes = [], onSave }) 
         const pagadorNome = f.tipo === "entrada" ? (f.pagadorNome || "").trim() || null : null;
         // `data` (usado no extrato/dia) = pagamento, senão competência/vencimento.
         const data = f.dataPagamento || f.dataCompetencia || f.dataVencimento || "";
-        onSave({ ...f, clienteId, clienteNome, pagadorNome, data });
+        onSave({ ...f, clienteId, clienteNome, pagadorNome, fornecedorId: f.tipo === "saida" ? (f.fornecedorId || null) : null, data });
       }}>
         {inicial.id ? "Salvar lançamento" : "Adicionar lançamento"}
       </Btn>

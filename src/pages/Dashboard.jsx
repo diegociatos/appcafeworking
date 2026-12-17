@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 import { Card, Badge, Btn, PageHead } from "../components/ui.jsx";
 import { C, serif, fmt, fmtShort } from "../lib/theme.js";
+import { semTransferencias } from "../lib/transferencias.js";
 import { useStore } from "../lib/store.jsx";
 import { getCurrentCompetencia, MESES_BR as MESES, noPeriodo } from "../lib/dateUtils.js";
 import { resumoRecebiveis, hojeSP, ehNaoComercial } from "../lib/financeiro.js";
@@ -325,7 +326,7 @@ export default function Dashboard({ go }) {
           // unidade ativa e zeravam o cartão das outras unidades.
           const uMembros = todosClientes.filter((c) => c.unidadeId === u.id && c.status !== "inativo").length;
           // Receita do mês corrente (o rótulo diz o mês), não "desde sempre".
-          const uReceita = (store.lancamentos || [])
+          const uReceita = semTransferencias(store.lancamentos || [])
             .filter((l) => l.unidadeId === u.id && l.tipo === "entrada" && l.status === "pago" && noPeriodo(l, comp.ano, comp.mes))
             .reduce((s, l) => s + (l.valor || 0), 0);
           return (

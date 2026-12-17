@@ -547,6 +547,8 @@ export default function Reservas() {
                 tipo: "entrada",
                 descricao: `Complemento · ${sala?.nome || ""} · ${detalhe.cliente}${horas ? ` (+${horas}h)` : ""}`,
                 categoria: "Receita Operacional Bruta", subcategoria: sub, valor, status: "previsto",
+                // a origem é o que autoriza a recepção a gravar o lançamento (RLS)
+                origem: "reserva-complemento",
               });
               setDetalhe(null);
             }}
