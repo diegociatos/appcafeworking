@@ -95,3 +95,7 @@ verify_jwt = false
 verify_jwt = false
 [functions.crm-retornos]
 verify_jwt = false
+# Webhook do D4Sign (status da assinatura do contrato de parceria): o D4Sign não
+# envia JWT do Supabase; valida o Content-Hmac no código.
+[functions.d4sign-webhook]
+verify_jwt = false
