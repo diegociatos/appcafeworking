@@ -32,6 +32,10 @@ test("texto digitado não vira HTML", () => {
   assert.equal(escapeHtml(`a<b>"c"&'d'`), "a&lt;b&gt;&quot;c&quot;&amp;&#39;d&#39;");
 });
 
+test("data de emissão sem horário não volta um dia", () => {
+  assert.ok(htmlEspelho({ ...nota, emitidaEm: "2026-06-05" }, "U").includes("05/06/2026"));
+});
+
 test("nota simulada é marcada como teste", () => {
   assert.ok(htmlEspelho({ ...nota, status: "simulada", pdfUrl: "" }, "U").includes("NOTA DE TESTE"));
 });

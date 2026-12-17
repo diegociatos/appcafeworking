@@ -17,6 +17,9 @@ export function linkPortal(chave) {
 
 const dinheiro = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const data = (iso) => {
+  // Só a data (AAAA-MM-DD) é impressa como está: passar por Date voltaria um dia no fuso de SP.
+  const dia = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (dia) return `${dia[3]}/${dia[2]}/${dia[1]}`;
   const d = new Date(iso);
   return iso && !Number.isNaN(d.getTime()) ? d.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "—";
 };

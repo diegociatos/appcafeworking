@@ -236,7 +236,7 @@ export function BaixaModal({ lanc, contas, onClose, onConfirmar }) {
             <label style={{ display: "flex", gap: 9, alignItems: "flex-start", fontSize: 13, cursor: "pointer" }}>
               <input type="checkbox" checked={comEncargos} onChange={(e) => setComEncargos(e.target.checked)} style={{ marginTop: 2 }} />
               <span>O cliente pagou com multa e juros
-                <span style={{ display: "block", fontSize: 11.5, color: C.text3 }}>{calc.dias} dia{calc.dias === 1 ? "" : "s"} de atraso na data escolhida. Multa de 2% e juros de 1% ao mês.</span>
+                <span style={{ display: "block", fontSize: 11.5, color: C.text3 }}>Multa de 2% e juros de 1% ao mês, {calc.dias} dia{calc.dias === 1 ? "" : "s"} de juros até a data escolhida. Vencimento em fim de semana conta a partir de segunda.</span>
               </span>
             </label>
             {comEncargos && (
