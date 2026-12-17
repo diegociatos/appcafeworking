@@ -310,7 +310,8 @@ export default function Clientes({ go }) {
                             {doc ? (doc.length === 14 ? "CNPJ " : "CPF ") + doc : "sem documento"}
                             {c.email ? ` · ${c.email}` : ""}{c.telefone ? ` · ${c.telefone}` : ""}
                           </div>
-                          <div style={{ fontSize: 11, color: C.text4, marginTop: 2 }}>{nLanc} lançamento(s) vinculado(s)</div>
+                          {/* a recepção não lê os lançamentos do financeiro: a contagem dela estaria errada */}
+                          {perfil !== "recepcao" && <div style={{ fontSize: 11, color: C.text4, marginTop: 2 }}>{nLanc} lançamento(s) vinculado(s)</div>}
                         </div>
                         <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
                           <button onClick={() => { setVerDup(false); setEditar(c); }} className="cw-btn" title="Abrir / editar este cadastro" style={{ color: C.cafe, padding: 6 }}><Edit3 size={15} /></button>
