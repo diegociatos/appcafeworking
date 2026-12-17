@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import Transferencias from "./financeiro/Transferencias.jsx";
 import Fornecedores from "./financeiro/Fornecedores.jsx";
+import FluxoProjetado from "./financeiro/FluxoProjetado.jsx";
 import ContasPR, { BaixaModal } from "./financeiro/ContasPR.jsx";
 import { ehTransferencia, semTransferencias } from "../lib/transferencias.js";
 import { calcularEncargos } from "../lib/encargos.js";
@@ -119,6 +120,7 @@ export default function Financeiro({ finTab, setFinTab, go }) {
   const [importOpen, setImportOpen] = useState(false);
   const [avisoBaixa, setAvisoBaixa] = useState("");
   const [baixaDe, setBaixaDe] = useState(null);
+  const [modoFluxo, setModoFluxo] = useState("realizado");
 
   // Baixa manual = registro contábil. Boleto/cobrança real não é tocado (o banco
   // baixa quando confirma o pagamento), sem e-mail de pago e sem nota automática.
@@ -213,7 +215,19 @@ export default function Financeiro({ finTab, setFinTab, go }) {
         {tab === "fornecedores" && <Fornecedores store={store} activeUnit={activeUnit} lancamentos={lancamentos} />}
         {tab === "contratos" && <Contratos store={store} activeUnit={activeUnit} clientesUnidade={clientesUnidade} />}
         {tab === "confirmacoes" && <ConfirmacoesEmail unidadeId={activeUnit} />}
-        {tab === "extrato" && <Extrato contas={contas} lancamentos={lancamentos}
+        {tab === "extrato" && (
+          <div style={{ display: "inline-flex", background: C.cream, borderRadius: 10, padding: 3, gap: 2, marginBottom: 14 }}>
+            {[["realizado", "Realizado"], ["projetado", "Projetado"]].map(([v, lb]) => (
+              <button key={v} type="button" onClick={() => setModoFluxo(v)} aria-pressed={modoFluxo === v} className="cw-btn"
+                style={{ padding: "7px 16px", borderRadius: 8, fontSize: 13, fontWeight: 600, border: "none", background: modoFluxo === v ? C.white : "transparent", color: modoFluxo === v ? C.cafe : C.text3, boxShadow: modoFluxo === v ? "0 1px 3px rgba(0,0,0,.08)" : "none" }}>{lb}</button>
+            ))}
+          </div>
+        )}
+        {tab === "extrato" && modoFluxo === "projetado" && (
+          <FluxoProjetado contas={contas} lancamentos={lancamentos} saldoDaConta={saldoAtualConta} onAbrir={setDetalheLanc}
+            nomes={Object.fromEntries([...clientesUnidade, ...fornecedores].map((p) => [p.id, p.nome]))} />
+        )}
+        {tab === "extrato" && modoFluxo === "realizado" && <Extrato contas={contas} lancamentos={lancamentos}
           onAbrir={setDetalheLanc}
           onEditar={editar}
           onDuplicar={duplicar}
