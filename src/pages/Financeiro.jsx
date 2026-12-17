@@ -20,6 +20,7 @@ import { asaasApi } from "../lib/asaasApi.js";
 import { EmitirForm, EmailsBoleto, BANCOS } from "./Boletos.jsx";
 import ConfirmacoesEmail from "./ConfirmacoesEmail.jsx";
 import CentralCobrancas from "./CentralCobrancas.jsx";
+import Faturamento from "./Faturamento.jsx";
 import { carteiraDeRecebiveis, cobrancasEmAtraso, brDeISO } from "../lib/inadimplencia.js";
 
 const MESES = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
@@ -71,6 +72,7 @@ const saldoAtualConta = (conta, lancamentos) =>
 export const FIN_GRUPOS = [
   { titulo: "Movimento", itens: [
     { id: "visao", label: "Visão Geral", icon: BarChart3 },
+    { id: "faturamento", label: "Faturamento CafeWorking", icon: Receipt },
     { id: "pendencias", label: "Pendências", icon: AlertCircle },
     { id: "extrato", label: "Fluxo de Caixa", icon: Wallet },
     { id: "conciliacao", label: "Conciliação bancária", icon: ListChecks },
@@ -197,6 +199,7 @@ export default function Financeiro({ finTab, setFinTab, go }) {
           : <Card><Empty icon={PiggyBank} title="Só para unidades parceiras" sub="Os repasses do split aparecem nas unidades das contas parceiras da rede CafeWorking." /></Card>)}
         {tab === "recebimentos" && <RecebimentosCliente clientes={clientesUnidade} lancamentos={lancamentos} updateLancamento={store.updateLancamento} unidadeNome={unidadeAtiva?.nome} />}
         {tab === "inadimplencia" && <Inadimplencia clientes={clientesUnidade} lancamentos={lancamentos} contas={contas} categorias={categorias} store={store} activeUnit={activeUnit} go={go} />}
+        {tab === "faturamento" && <Faturamento clientes={clientesUnidade} lancamentos={lancamentos} store={store} activeUnit={activeUnit} />}
         {tab === "central" && <CentralCobrancas clientes={clientesUnidade} lancamentos={lancamentos} store={store} activeUnit={activeUnit} />}
         {tab === "provisao" && <Provisao store={store} activeUnit={activeUnit} lancamentos={lancamentos} categorias={categorias} unidadeNome={unidadeAtiva?.nome} onNovaDespesa={() => setContaPRModal({ tipo: "saida" })} />}
         {tab === "conciliacao" && <ConciliacaoBancaria contas={contas} lancamentos={lancamentos} updateLancamento={store.updateLancamento} onAbrir={setDetalheLanc} />}

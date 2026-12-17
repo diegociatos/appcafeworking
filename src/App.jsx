@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import {
   LayoutDashboard, KanbanSquare, Building2, CalendarDays, Mail, Coffee,
   Users, Wallet, Mic2, MessageSquare, UserCircle, Settings,
@@ -7,6 +7,8 @@ import {
 import { C, sans, serif, fmt, shadow } from "./lib/theme.js";
 import { useStore, PERFIS } from "./lib/store.jsx";
 import Logo from "./components/Logo.jsx";
+import MenuLateral from "./components/MenuLateral.jsx";
+import { montarMenuLateral } from "./lib/menuLateral.js";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import Login from "./pages/Login.jsx";
 import { supabaseConfigured, getSession, onAuthChange, signOut, precisaDefinirSenha, emailDaSessao } from "./lib/supabaseAuth.js";
@@ -123,7 +125,6 @@ export default function App() {
   const { viewAs, franqueadoAtivo, unidadeEhParceira, perfil, setPerfil, activeUnit, pedidosDe, clientes, correspondenciasDe, reservas, meuPerfil, contratosVencendoDe, notificacaoPrefs, aplicarSessaoUsuario, hydrateFromDb, hydrateOperacional, estoqueBaixoDe, syncErrors } = useStore();
   const [page, setPage] = useState("dash");
   const [finTab, setFinTab] = useState("visao");
-  const [finOpen, setFinOpen] = useState(true); // submenu Financeiro recolhível
   const [mobOpen, setMobOpen] = useState(false);
   const [session, setSession] = useState(getSession());
   useEffect(() => onAuthChange(setSession), []);
@@ -264,6 +265,15 @@ export default function App() {
   // A coluna "Push" das preferências da equipe controla os contadores no app.
   const pushOn = (ev) => notificacaoPrefs?.[`${ev}.push`] !== false;
 
+  const badgeDoItem = (item) => {
+    if (item.finTab) return item.finTab === "contratos" ? contratosRenovar : 0;
+    if (item.page === "pdv") return pushOn("pedido") ? pedidosNovos : 0;
+    if (item.page === "reservas") return pushOn("reserva") ? reservasNovas : 0;
+    if (item.page === "corresp") return pushOn("corresp") ? correspNovas : 0;
+    if (item.page === "estoque") return estoqueBaixo;
+    return item.badge || 0;
+  };
+
   // Página atual precisa ser permitida no perfil
   const pageAllowed = !allowed || allowed.includes(page) || page === "config";
   const pageId = pageAllowed ? page : cfg.landing;
@@ -334,124 +344,35 @@ export default function App() {
         </div>
 
         <nav style={{ display: "flex", flexDirection: "column", flex: 1, overflowY: "auto" }}>
-          {navGrupos.map((grupo, gi) => (
-            <div key={grupo.id} style={{ display: "flex", flexDirection: "column", gap: 1, marginTop: gi === 0 ? 0 : 4 }}>
-              {grupo.label && (
-                <div style={{ fontSize: 9.5, fontWeight: 700, color: C.text4, letterSpacing: 0.8, padding: "10px 12px 4px" }}>
-                  {grupo.label.toUpperCase()}
-                </div>
-              )}
-              {grupo.itens.map((n) => {
-                const badge = n.id === "pdv" ? (pushOn("pedido") ? pedidosNovos : 0)
-                  : n.id === "reservas" ? (pushOn("reserva") ? reservasNovas : 0)
-                  : n.id === "corresp" ? (pushOn("corresp") ? correspNovas : 0)
-                  : n.id === "estoque" ? estoqueBaixo
-                  : n.id === "financeiro" ? contratosRenovar : n.badge;
-                return (
-            <React.Fragment key={n.id}>
+          {perfil === "cliente" ? nav.map((n) => (
             <button
+              key={n.id}
               className={`cw-nav-btn ${pageId === n.id ? "active" : ""}`}
-              onClick={() => {
-                if (n.id === "financeiro" && pageId === "financeiro") {
-                  setFinOpen((o) => !o); // já está no Financeiro → recolhe/expande
-                  return;
-                }
-                if (n.id === "financeiro") setFinOpen(true);
-                setPage(n.id);
-                setMobOpen(false);
-              }}
+              onClick={() => { setPage(n.id); setMobOpen(false); }}
               style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 11,
-                padding: "7px 11px",
-                borderRadius: 9,
-                fontFamily: sans,
-                fontSize: 13.5,
-                fontWeight: pageId === n.id ? 600 : 500,
+                display: "flex", alignItems: "center", gap: 11, padding: "7px 11px", borderRadius: 9,
+                fontFamily: sans, fontSize: 13.5, fontWeight: pageId === n.id ? 600 : 500,
                 background: pageId === n.id ? C.cafe : "transparent",
                 color: pageId === n.id ? "#fff" : C.text2,
-                transition: "all .15s",
-                textAlign: "left",
-                width: "100%",
+                transition: "all .15s", textAlign: "left", width: "100%",
               }}
             >
               <n.icon size={17} style={{ flexShrink: 0, opacity: pageId === n.id ? 1 : 0.8 }} />
               <span style={{ flex: 1 }}>{n.label}</span>
-              {n.id === "financeiro" && (
-                <ChevronDown size={15} style={{ transform: (pageId === "financeiro" && finOpen) ? "rotate(180deg)" : "none", transition: "transform .15s", opacity: 0.8 }} />
-              )}
-              {badge > 0 && (
-                <span
-                  className="cw-pulse"
-                  style={{
-                    background: pageId === n.id ? "rgba(255,255,255,.25)" : C.cafe,
-                    color: "#fff",
-                    fontSize: 11,
-                    fontWeight: 700,
-                    minWidth: 19,
-                    height: 19,
-                    borderRadius: 10,
-                    display: "grid",
-                    placeItems: "center",
-                  }}
-                >
-                  {badge}
-                </span>
-              )}
             </button>
-            {n.id === "financeiro" && pageId === "financeiro" && finOpen && (
-              <div style={{ margin: "1px 0 4px 13px", paddingLeft: 8, borderLeft: `1px solid ${C.border2}` }}>
-                {FIN_GRUPOS.map((g) => ({ ...g, itens: g.itens.filter((s) => !s.soParceiro || unidadeEhParceira(activeUnit)) })).filter((g) => g.itens.length).map((g) => (
-                  <div key={g.titulo} style={{ marginBottom: 1 }}>
-                    <div style={{ fontSize: 9, fontWeight: 700, color: C.text4, letterSpacing: 0.7, padding: "7px 10px 3px" }}>
-                      {g.titulo.toUpperCase()}
-                    </div>
-                    {g.itens.map((s) => {
-                      const ativo = finTab === s.id;
-                      // Mostra o contador na sub-aba certa, para a equipe saber ONDE está
-                      // a novidade (o item pai "Financeiro" sozinho não dizia em qual aba).
-                      const subBadge = s.id === "contratos" ? contratosRenovar : 0;
-                      return (
-                        <button
-                          key={s.id}
-                          className="cw-nav-btn"
-                          onClick={() => { setFinTab(s.id); setPage("financeiro"); setMobOpen(false); }}
-                          style={{
-                            display: "flex", alignItems: "center", gap: 9, width: "100%",
-                            padding: "6px 10px", borderRadius: 8, marginBottom: 1,
-                            fontFamily: sans, fontSize: 12.5, fontWeight: ativo ? 600 : 500, textAlign: "left",
-                            background: ativo ? C.cafePale : "transparent",
-                            color: ativo ? C.cafe : C.text3,
-                          }}
-                        >
-                          <s.icon size={14} style={{ flexShrink: 0, opacity: ativo ? 1 : 0.75 }} />
-                          <span style={{ flex: 1 }}>{s.label}</span>
-                          {subBadge > 0 && (
-                            <span
-                              className="cw-pulse"
-                              title="Contrato(s) a renovar"
-                              style={{
-                                background: C.amber, color: "#fff", fontSize: 10, fontWeight: 700,
-                                minWidth: 17, height: 17, borderRadius: 9, padding: "0 5px",
-                                display: "grid", placeItems: "center",
-                              }}
-                            >
-                              {subBadge}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                ))}
-              </div>
-            )}
-            </React.Fragment>
-                );
-              })}
-            </div>
-          ))}
+          )) : (
+            <MenuLateral
+              grupos={montarMenuLateral(navGrupos, FIN_GRUPOS.flatMap((g) => g.itens), { ehParceira: unidadeEhParceira(activeUnit) })}
+              pageId={pageId}
+              finTab={finTab}
+              badgeDe={badgeDoItem}
+              onAbrir={(item) => {
+                if (item.finTab) setFinTab(item.finTab);
+                setPage(item.page);
+                setMobOpen(false);
+              }}
+            />
+          )}
         </nav>
 
         <div style={{ borderTop: `1px solid ${C.border2}`, paddingTop: 8, marginTop: 8 }}>

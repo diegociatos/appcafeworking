@@ -304,6 +304,36 @@ export async function fetchCobrancasDb() {
   return await getJsonPaged("cobrancas", "select=*&order=created_at.desc,id");
 }
 
+/**
+ * E-mails de boleto e de cobrança da unidade, para a aba Faturamento. Traz só o
+ * resultado do envio e a chave do título (linha digitável ou link da fatura).
+ * null = não deu para consultar: a tela não pode tratar isso como "não recebeu".
+ */
+export async function fetchEnviosFaturamentoDb(unidadeId) {
+  if (!URL || !ANON) return [];
+  const todos = [];
+  const PAGINA = 1000;
+  try {
+    const token = await getAccessToken();
+    if (!token || !unidadeId) return null;
+    for (let offset = 0; ; offset += PAGINA) {
+      const res = await fetch(
+        `${URL}/rest/v1/notificacoes?select=status,sent_at,opened_at,confirmed_at,linha:dados->>linhaDigitavel,fatura:dados->>invoiceUrl` +
+        `&unidade_id=eq.${encodeURIComponent(unidadeId)}&canal=eq.email&evento=in.(boleto_nova,cobranca_nova)` +
+        `&order=created_at.asc,id&limit=${PAGINA}&offset=${offset}`,
+        { headers: { apikey: ANON, authorization: `Bearer ${token}` } },
+      );
+      if (!res.ok) return null;
+      const rows = await res.json();
+      if (!Array.isArray(rows)) return null;
+      todos.push(...rows);
+      if (rows.length < PAGINA) return todos;
+    }
+  } catch {
+    return null;
+  }
+}
+
 /** Contatos de cobrança das cobranças do Asaas (Central de Cobranças). [] se a tabela ainda não existir. */
 export async function fetchCobrancaContatosDb() {
   return await getJsonPaged("cobranca_contatos", "select=*&order=criado_em.asc,id");

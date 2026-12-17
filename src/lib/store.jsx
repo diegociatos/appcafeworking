@@ -1199,10 +1199,11 @@ export function StoreProvider({ children }) {
   // Mapeia a linha do banco (Edge Function) para o formato do front.
   const _mapApiBoleto = (r, unidadeId) => ({
     id: r.id, unidadeId: r.unidade_id || unidadeId, bankAccountId: r.bank_account_id,
-    sacado: r.sacado, sacadoDocumento: r.sacado_documento, valor: Number(r.valor),
+    sacado: r.sacado, sacadoDocumento: r.sacado_documento, sacadoEmail: r.sacado_email || "", valor: Number(r.valor),
     vencimento: r.vencimento, nossoNumero: r.nosso_numero, linhaDigitavel: r.linha_digitavel,
     codigoBarras: r.codigo_barras, pixCopiaCola: r.pix_copia_cola, status: r.status,
     pdfUrl: r.pdf_url || "", createdAt: (r.created_at || "").slice(0, 10),
+    criadoEm: r.created_at || "", pagoEm: r.paid_at || null,
   });
   const _avisarBoletoEmail = (unidadeId, b, emails) => {
     const destinos = [...new Set((Array.isArray(emails) ? emails : [emails]).map((e) => String(e || "").trim().toLowerCase()).filter(Boolean))];
