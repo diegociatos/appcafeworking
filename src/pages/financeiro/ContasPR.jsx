@@ -3,7 +3,8 @@ import { ArrowDownRight, ArrowUpRight, Barcode, Check, Download, Edit3, Papercli
 import { Card, Badge, Btn, Field, Empty, Modal } from "../../components/ui.jsx";
 import { C, serif, fmt, inp } from "../../lib/theme.js";
 import { linhasDeContas, resumoContas, dataBRdeISO } from "../../lib/contasPR.js";
-import { hojeSP } from "../../lib/financeiro.js";
+import { hojeSP, vencimentoReal } from "../../lib/financeiro.js";
+import { calcularEncargos, lancamentoDeEncargos } from "../../lib/encargos.js";
 import { escapeHtml } from "../../lib/espelhoNota.js";
 
 // Contas a Pagar e a Receber: títulos em aberto, com filtro, seleção e baixa.
@@ -180,7 +181,7 @@ export default function ContasPR({ lancamentos, tipo, contas, nomes, unidadeNome
 
       {baixando && (
         <BaixaModal lanc={baixando} contas={contas} onClose={() => setBaixando(null)}
-          onConfirmar={(dados) => { onBaixar(baixando, dados); setBaixando(null); }} />
+          onConfirmar={(dados, extra) => { onBaixar(baixando, dados, extra); setBaixando(null); }} />
       )}
     </>
   );
@@ -194,10 +195,19 @@ export function BaixaModal({ lanc, contas, onClose, onConfirmar }) {
   const [contaId, setContaId] = useState(contas.some((c) => c.id === lanc.contaId) ? lanc.contaId : contas[0]?.id || "");
   const ehReceber = lanc.tipo === "entrada";
   const Icone = ehReceber ? ArrowUpRight : ArrowDownRight;
+  const [comEncargos, setComEncargos] = useState(false);
+  const [multa, setMulta] = useState(null); // null = valor calculado
+  const [juros, setJuros] = useState(null);
+  const venc = vencimentoReal(lanc);
+  const [a, m, d] = String(data || hojeISO).split("-").map(Number);
+  const calc = calcularEncargos({ valor: lanc.valor, venc, hoje: { ano: a, mes: m - 1, dia: d } });
+  const podeCobrar = ehReceber && calc.dias > 0;
+  const enc = { multa: multa ?? calc.multa, juros: juros ?? calc.juros };
   const confirmar = (e) => {
     e.preventDefault();
     if (!data) return;
-    onConfirmar({ dataPagamento: dataBRdeISO(data), contaId: contaId || undefined });
+    const dados = { dataPagamento: dataBRdeISO(data), contaId: contaId || undefined };
+    onConfirmar(dados, podeCobrar && comEncargos ? lancamentoDeEncargos(lanc, enc, dados) : null);
   };
   return (
     <Modal title={ehReceber ? "Confirmar Recebimento" : "Confirmar Pagamento"} onClose={onClose} maxWidth={440}>
@@ -220,6 +230,30 @@ export function BaixaModal({ lanc, contas, onClose, onConfirmar }) {
               {contas.map((c) => <option key={c.id} value={c.id}>{c.banco}{c.apelido ? ` · ${c.apelido}` : ""}</option>)}
             </select>
           </Field>
+        )}
+        {podeCobrar && (
+          <div style={{ border: `1px solid ${C.border2}`, borderRadius: 12, padding: 12, marginBottom: 14 }}>
+            <label style={{ display: "flex", gap: 9, alignItems: "flex-start", fontSize: 13, cursor: "pointer" }}>
+              <input type="checkbox" checked={comEncargos} onChange={(e) => setComEncargos(e.target.checked)} style={{ marginTop: 2 }} />
+              <span>O cliente pagou com multa e juros
+                <span style={{ display: "block", fontSize: 11.5, color: C.text3 }}>{calc.dias} dia{calc.dias === 1 ? "" : "s"} de atraso na data escolhida. Multa de 2% e juros de 1% ao mês.</span>
+              </span>
+            </label>
+            {comEncargos && (
+              <>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 10 }}>
+                  <label style={{ fontSize: 11.5, color: C.text3 }}>Multa (R$)
+                    <input type="number" min="0" step="0.01" value={enc.multa} onChange={(e) => setMulta(Math.max(0, +e.target.value))} style={{ ...inp, marginTop: 4 }} />
+                  </label>
+                  <label style={{ fontSize: 11.5, color: C.text3 }}>Juros (R$)
+                    <input type="number" min="0" step="0.01" value={enc.juros} onChange={(e) => setJuros(Math.max(0, +e.target.value))} style={{ ...inp, marginTop: 4 }} />
+                  </label>
+                </div>
+                <div style={{ fontSize: 12.5, marginTop: 10 }}>Total recebido: <b>{fmt(lanc.valor + enc.multa + enc.juros)}</b></div>
+                <div style={{ fontSize: 11, color: C.text4, marginTop: 3 }}>O título é baixado pelo valor original e a multa com os juros entram como uma receita separada.</div>
+              </>
+            )}
+          </div>
         )}
         <Btn type="submit" style={{ width: "100%", justifyContent: "center" }}><Check size={16} /> Dar Baixa</Btn>
       </form>

@@ -10,13 +10,14 @@ import Transferencias from "./financeiro/Transferencias.jsx";
 import Fornecedores from "./financeiro/Fornecedores.jsx";
 import ContasPR, { BaixaModal } from "./financeiro/ContasPR.jsx";
 import { ehTransferencia, semTransferencias } from "../lib/transferencias.js";
+import { calcularEncargos } from "../lib/encargos.js";
 import { Card, Badge, Btn, PageHead, Modal, Field, Empty, FileInput } from "../components/ui.jsx";
 import { C, serif, sans, fmt, fmtShort, inp } from "../lib/theme.js";
 import { useStore, SECOES, COBRANCA_TEMPLATE_DEFAULT, MODO_REAL } from "../lib/store.jsx";
 import {
   getCurrentCompetencia, anoDoLancamento, chaveDoLancamento, noPeriodo, anosDisponiveis, competenciaComAno,
 } from "../lib/dateUtils.js";
-import { resumoRecebiveis, hojeSP, ehNaoComercial, dataCaixa, mesesSemProvisao, vencimentosAte } from "../lib/financeiro.js";
+import { resumoRecebiveis, hojeSP, ehNaoComercial, dataCaixa, mesesSemProvisao, vencimentosAte, vencimentoReal } from "../lib/financeiro.js";
 import { gerarModeloFluxo, lerPlanilhaFluxo, validarLinhas, exportarExtratoExcel, exportarProvisaoExcel } from "../lib/fluxoImport.js";
 import { resumoOnline, cobrancasJaLancadas, competenciaDaCobranca, situacaoCobranca, hojeBRT, repassesDoAno, extratoGarantia, ROTULO_GARANTIA } from "../lib/recebimentosOnline.js";
 import { fetchGarantiasDb } from "../lib/supabaseDb.js";
@@ -121,8 +122,9 @@ export default function Financeiro({ finTab, setFinTab, go }) {
 
   // Baixa manual = registro contábil. Boleto/cobrança real não é tocado (o banco
   // baixa quando confirma o pagamento), sem e-mail de pago e sem nota automática.
-  const darBaixa = (l, dados) => {
+  const darBaixa = (l, dados, encargos) => {
     const r = store.darBaixaLancamento(l.id, dados);
+    if (r?.ok && encargos) store.addLancamento(activeUnit, encargos);
     setAvisoBaixa(r?.aviso || "");
   };
 
@@ -270,7 +272,7 @@ export default function Financeiro({ finTab, setFinTab, go }) {
       )}
       {baixaDe && (
         <BaixaModal lanc={baixaDe} contas={contas} onClose={() => setBaixaDe(null)}
-          onConfirmar={(dados) => { darBaixa(baixaDe, dados); setBaixaDe(null); }} />
+          onConfirmar={(dados, extra) => { darBaixa(baixaDe, dados, extra); setBaixaDe(null); }} />
       )}
       {detalheLanc && (
         <LancamentoDetalhe
@@ -2925,6 +2927,7 @@ function MeusRepasses({ cobrancas = [], conta, unidadeId }) {
 function Inadimplencia({ clientes = [], lancamentos = [], contas = [], categorias = [], store, activeUnit, go }) {
   const [modal, setModal] = useState(false);
   const [cobrar, setCobrar] = useState(null); // título { l, dias } em registro de cobrança
+  const [recebendo, setRecebendo] = useState(null); // título em baixa
   const [filtro, setFiltro] = useState("todos"); // todos | sem | hoje
   const [editarMsg, setEditarMsg] = useState(false);
   const [buscaInad, setBuscaInad] = useState("");
@@ -3002,7 +3005,12 @@ function Inadimplencia({ clientes = [], lancamentos = [], contas = [], categoria
   }
   const porCliente = [...porClienteMap.values()].sort((a, b) => b.total - a.total);
 
-  const marcarRecebido = (id) => { if (window.confirm("Marcar como RECEBIDO hoje?\n\nSai da inadimplência e entra no regime de caixa.")) store.updateLancamento(id, { status: "pago", dataPagamento: hojeBR }); };
+  const receber = (l, dados, encargos) => {
+    const r = store.darBaixaLancamento(l.id, dados);
+    if (r?.ok && encargos) store.addLancamento(activeUnit, encargos);
+    if (r?.aviso) window.alert(r.aviso);
+  };
+  const encargosDe = (l) => calcularEncargos({ valor: l.valor, venc: vencimentoReal(l), hoje: hojeRef });
   const excluir = (id) => { if (window.confirm("Excluir este título de inadimplência? Esta ação não pode ser desfeita.")) store.removeLancamento(id); };
 
   // Régua de cobrança: registra contato e monta link de WhatsApp com a mensagem.
@@ -3032,7 +3040,24 @@ function Inadimplencia({ clientes = [], lancamentos = [], contas = [], categoria
 
   const Cel = ({ children, style }) => <div style={{ fontSize: 13, ...style }}>{children}</div>;
   const colCli = "1fr 110px 130px 140px";
-  const colTit = "1fr 104px 92px 108px 132px";
+  const colTit = "1fr 100px 84px 100px 108px 132px";
+  const exportarTitulos = async () => {
+    try {
+      const XLSX = await import("xlsx");
+      const aoa = [
+        ["Cliente", "Descrição", "Vencimento", "Dias de atraso", "Valor", "Multa", "Juros", "Valor atualizado", "Última cobrança"],
+        ...vencidosExib.map(({ l, dias }) => {
+          const e = encargosDe(l), uc = ultimaCobranca(l);
+          return [nomeCli(l), l.descricao || "", l.dataVencimento || l.data || "", dias, l.valor, e.multa, e.juros, e.total, uc ? `${uc.data} · ${uc.canal}` : ""];
+        }),
+      ];
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), "Inadimplência");
+      XLSX.writeFile(wb, `inadimplencia-${hojeBR.split("/").reverse().join("-")}.xlsx`);
+    } catch {
+      window.alert("Não foi possível gerar o Excel. Tente de novo.");
+    }
+  };
 
   return (
     <>
@@ -3209,6 +3234,7 @@ function Inadimplencia({ clientes = [], lancamentos = [], contas = [], categoria
                 Títulos vencidos ({vencidosExib.length}{(filtro !== "todos" || qi || faixaSel) ? ` de ${vencidos.length}` : ""})
                 {faixaSel && <button onClick={() => setFaixaSel(null)} className="cw-btn" title="Limpar faixa de atraso" style={{ fontSize: 11, fontWeight: 600, color: C.cafe, background: C.cafePale, border: "none", borderRadius: 999, padding: "3px 9px" }}>{faixaSel.lbl} ✕</button>}
               </span>
+              <Btn variant="soft" disabled={!vencidosExib.length} onClick={exportarTitulos}><Download size={15} /> Exportar Excel</Btn>
               <div style={{ display: "flex", background: C.cream, borderRadius: 9, padding: 3, gap: 2 }}>
                 {[["todos", "Todos"], ["sem", "Sem cobrança"], ["hoje", "A cobrar hoje"]].map(([v, lb]) => (
                   <button key={v} onClick={() => setFiltro(v)} className="cw-btn"
@@ -3216,9 +3242,9 @@ function Inadimplencia({ clientes = [], lancamentos = [], contas = [], categoria
                 ))}
               </div>
             </div>
-            <div style={{ overflowX: "auto" }}><div style={{ minWidth: 660 }}>
+            <div style={{ overflowX: "auto" }}><div style={{ minWidth: 780 }}>
               <div style={{ display: "grid", gridTemplateColumns: colTit, gap: 8, padding: "10px 18px", background: C.cream, fontSize: 11, fontWeight: 700, color: C.text3 }}>
-                <div>CLIENTE · DESCRIÇÃO</div><div style={{ textAlign: "right" }}>VENCIMENTO</div><div style={{ textAlign: "right" }}>ATRASO</div><div style={{ textAlign: "right" }}>VALOR</div><div style={{ textAlign: "right" }}>AÇÕES</div>
+                <div>CLIENTE · DESCRIÇÃO</div><div style={{ textAlign: "right" }}>VENCIMENTO</div><div style={{ textAlign: "right" }}>ATRASO</div><div style={{ textAlign: "right" }}>VALOR</div><div style={{ textAlign: "right" }} title="Valor com multa de 2% e juros de 1% ao mês, até hoje">ATUALIZADO</div><div style={{ textAlign: "right" }}>AÇÕES</div>
               </div>
               {vencidosExib.length === 0 && <div style={{ padding: 22, textAlign: "center", fontSize: 13, color: C.text4 }}>{qi ? "Nenhum título para esse cliente." : faixaSel ? `Nenhum título na faixa ${faixaSel.lbl}.` : filtro === "sem" ? "Todos os títulos já têm ao menos uma cobrança registrada." : filtro === "hoje" ? "Nenhum título pendente de cobrança hoje. 👏" : "Nenhum título."}</div>}
               {vencidosExib.map(({ l, dias }) => { const uc = ultimaCobranca(l); const temTel = !!telDe(l); return (
@@ -3231,10 +3257,11 @@ function Inadimplencia({ clientes = [], lancamentos = [], contas = [], categoria
                   <Cel style={{ textAlign: "right" }}>{l.dataVencimento || l.data || "—"}</Cel>
                   <Cel style={{ textAlign: "right" }}><Badge color={corAtraso(dias)}>{dias} dias</Badge></Cel>
                   <Cel style={{ textAlign: "right", fontWeight: 700, color: C.red }}>{fmt(l.valor)}</Cel>
+                  <Cel style={{ textAlign: "right", color: C.text2 }}>{(() => { const e = encargosDe(l); return <span title={`Multa ${fmt(e.multa)} · juros ${fmt(e.juros)}`}>{fmt(e.total)}</span>; })()}</Cel>
                   <Cel style={{ display: "flex", gap: 2, justifyContent: "flex-end" }}>
                     <button onClick={() => cobrarWhats(l, dias)} disabled={!temTel} className="cw-btn" title={temTel ? "Cobrar por WhatsApp (abre a conversa e registra)" : "Cliente sem telefone cadastrado"} style={{ color: temTel ? "#25863f" : C.text4, padding: 5, opacity: temTel ? 1 : 0.4 }}><MessageSquare size={15} /></button>
                     <button onClick={() => setCobrar({ l, dias })} className="cw-btn" title="Registrar cobrança (ligação, e-mail…)" style={{ color: C.cafe, padding: 5 }}><Phone size={15} /></button>
-                    <button onClick={() => marcarRecebido(l.id)} className="cw-btn" title="Marcar como recebido hoje" style={{ color: C.green, padding: 5 }}><Check size={16} /></button>
+                    <button onClick={() => setRecebendo(l)} className="cw-btn" title="Dar baixa (recebido)" style={{ color: C.green, padding: 5 }}><Check size={16} /></button>
                     <button onClick={() => excluir(l.id)} className="cw-btn" title="Excluir título" style={{ color: C.red, padding: 5 }}><Trash2 size={15} /></button>
                   </Cel>
                 </div>
@@ -3248,6 +3275,10 @@ function Inadimplencia({ clientes = [], lancamentos = [], contas = [], categoria
         <LancarInadimplenciaModal clientes={clientes} categorias={categorias} contas={contas}
           onClose={() => setModal(false)}
           onSave={(base) => { store.addLancamento(activeUnit, base); setModal(false); }} />
+      )}
+      {recebendo && (
+        <BaixaModal lanc={recebendo} contas={contas} onClose={() => setRecebendo(null)}
+          onConfirmar={(dados, extra) => { receber(recebendo, dados, extra); setRecebendo(null); }} />
       )}
       {cobrar && (
         <RegistrarCobrancaModal titulo={cobrar} nomeCli={nomeCli} historico={cobrar.l.cobrancas || []}
