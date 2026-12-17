@@ -24,7 +24,7 @@ import {
 } from "./supabaseDb.js";
 import { getCurrentCompetencia, parseDateToCompetencia, anoDoLancamento } from "./dateUtils.js";
 import { montarTransferencia, idsDoPar } from "./transferencias.js";
-import { montarParcela } from "./financeiro.js";
+import { parcelasDaConta } from "./contasPR.js";
 import { legacyReservaToDateRange, dateRangeToLegacy, temConflito, TZ } from "./reservas.js";
 import { reservasApi } from "./reservasApi.js";
 import { notificacoesApi } from "./notificacoesApi.js";
@@ -654,20 +654,11 @@ export function StoreProvider({ children }) {
   const addContaRecorrente = (unidadeId, base, meses, boletoCfg) => {
     const grupo = "rec" + Date.now();
     const ts = Date.now();
-    const anoBase = Number(base.ano) || ANO_ATUAL;
-    // Dia de vencimento: do campo diaVencimento, senão o dia do `data` (que pode
-    // vir como dia solto "10"), senão 10. montarParcela compõe data/vencimento
-    // COMPLETAS a partir de (ano, mes, dia) — corrige o bug "data=1".
-    const diaVenc = base.diaVencimento || String(base.data || "").split("/")[0] || "10";
-    const novos = meses.map((m, i) => {
-      const mes0 = ((m % 12) + 12) % 12;
-      const ano = anoBase + Math.floor(m / 12);
-      const p = montarParcela(base, mes0, ano, 0, diaVenc);
-      return {
-        ...p, id: `lc${ts}_${m}_${i}`, unidadeId,
-        status: base.status || "previsto", grupoRecorrencia: meses.length > 1 ? grupo : undefined,
-      };
-    });
+    // O vencimento digitado vale; só a 1ª parcela pode nascer paga (contasPR.js).
+    const novos = parcelasDaConta(base, meses).map((p, i) => ({
+      ...p, id: `lc${ts}_${meses[i]}_${i}`, unidadeId,
+      grupoRecorrencia: meses.length > 1 ? grupo : undefined,
+    }));
     const novosBoletos = [];
     if (!REAL && boletoCfg && boletoCfg.gerar && base.tipo === "entrada") {
       const conta = bankAccounts.find((b) => b.id === boletoCfg.bankAccountId);

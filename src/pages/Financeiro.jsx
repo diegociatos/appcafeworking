@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import Transferencias from "./financeiro/Transferencias.jsx";
 import Fornecedores from "./financeiro/Fornecedores.jsx";
+import ContasPR, { BaixaModal } from "./financeiro/ContasPR.jsx";
 import { ehTransferencia, semTransferencias } from "../lib/transferencias.js";
 import { Card, Badge, Btn, PageHead, Modal, Field, Empty, FileInput } from "../components/ui.jsx";
 import { C, serif, sans, fmt, fmtShort, inp } from "../lib/theme.js";
@@ -116,11 +117,12 @@ export default function Financeiro({ finTab, setFinTab, go }) {
   const [detalheLanc, setDetalheLanc] = useState(null);
   const [importOpen, setImportOpen] = useState(false);
   const [avisoBaixa, setAvisoBaixa] = useState("");
+  const [baixaDe, setBaixaDe] = useState(null);
 
   // Baixa manual = registro contábil. Boleto/cobrança real não é tocado (o banco
   // baixa quando confirma o pagamento), sem e-mail de pago e sem nota automática.
-  const darBaixa = (l) => {
-    const r = store.darBaixaLancamento(l.id);
+  const darBaixa = (l, dados) => {
+    const r = store.darBaixaLancamento(l.id, dados);
     setAvisoBaixa(r?.aviso || "");
   };
 
@@ -190,14 +192,19 @@ export default function Financeiro({ finTab, setFinTab, go }) {
         {tab === "visao" && <VisaoGeral lancamentos={lancamentos} contas={contas} onAbrir={setDetalheLanc} />}
         {tab === "pendencias" && <Pendencias lancamentos={lancamentos} store={store} activeUnit={activeUnit} clientesUnidade={clientesUnidade} irPara={setFinTab} />}
         {(tab === "receber" || tab === "pagar") && (
-          <Contas
+          <ContasPR
+            key={tab}
             lancamentos={lancamentos}
+            contas={contas}
+            unidadeNome={unidadeAtiva?.nome}
+            nomes={Object.fromEntries((tab === "receber" ? clientesUnidade : fornecedores).map((p) => [p.id, p.nome]))}
             tipo={tab === "receber" ? "entrada" : "saida"}
             onNova={(tipo) => setContaPRModal({ tipo })}
             onAbrir={setDetalheLanc}
             onBaixar={darBaixa}
-            onEditar={(l) => setLancModal(l)}
+            onEditar={editar}
             onExcluir={(l) => store.removeLancamento(l.id)}
+            saldoPrevisto={_recebKpi.vencido.total + _recebKpi.a_vencer.total - aPagar}
           />
         )}
         {tab === "transferencias" && <Transferencias contas={contas} lancamentos={lancamentos} store={store} activeUnit={activeUnit} />}
@@ -230,7 +237,7 @@ export default function Financeiro({ finTab, setFinTab, go }) {
 
       {lancModal && (
         <Modal title={lancModal.id ? "Editar lançamento" : "Novo lançamento"} onClose={() => setLancModal(null)}>
-          <LancamentoForm inicial={lancModal} contas={contas} categorias={categorias} clientes={clientesUnidade}
+          <LancamentoForm inicial={lancModal} contas={contas} categorias={categorias} clientes={clientesUnidade} fornecedores={fornecedores}
             onSave={(d) => { if (lancModal.id) store.updateLancamento(lancModal.id, d); else store.addLancamento(activeUnit, d); setLancModal(null); }} />
         </Modal>
       )}
@@ -255,10 +262,15 @@ export default function Financeiro({ finTab, setFinTab, go }) {
             contas={contas}
             categorias={categorias}
             clientes={clientesUnidade}
+            fornecedores={fornecedores}
             bankAccounts={store.bankAccountsDe(activeUnit)}
             onSave={(base, meses, boletoCfg) => { store.addContaRecorrente(activeUnit, base, meses, boletoCfg); setContaPRModal(null); }}
           />
         </Modal>
+      )}
+      {baixaDe && (
+        <BaixaModal lanc={baixaDe} contas={contas} onClose={() => setBaixaDe(null)}
+          onConfirmar={(dados) => { darBaixa(baixaDe, dados); setBaixaDe(null); }} />
       )}
       {detalheLanc && (
         <LancamentoDetalhe
@@ -267,7 +279,7 @@ export default function Financeiro({ finTab, setFinTab, go }) {
           boleto={detalheLanc.boletoId ? store.boletos.find((b) => b.id === detalheLanc.boletoId) : null}
           onClose={() => setDetalheLanc(null)}
           onEditar={() => { editar(detalheLanc); setDetalheLanc(null); }}
-          onBaixar={() => { darBaixa(detalheLanc); setDetalheLanc(null); }}
+          onBaixar={() => { setBaixaDe(detalheLanc); setDetalheLanc(null); }}
           emissaoAtiva={!!store.configFiscalDe(activeUnit)?.emissaoAtiva}
           onEmitirNota={(dados) => store.emitirNFSe(activeUnit, dados)}
           onExcluir={() => { if (window.confirm("Enviar este lançamento para a lixeira?\n\nEle sai das telas, mas pode ser restaurado em Financeiro → Lixeira.")) { store.removeLancamento(detalheLanc.id); setDetalheLanc(null); } }}
@@ -677,97 +689,7 @@ function VisaoGeral({ lancamentos, onAbrir }) {
   );
 }
 
-// ===== CONTAS A PAGAR / RECEBER ===========================================
-function Contas({ lancamentos, tipo, onNova, onAbrir, onBaixar, onEditar, onExcluir }) {
-  const [busca, setBusca] = useState("");
-  const previstos = lancamentos.filter((l) => l.status === "previsto");
-  const ordena = (a, b) => chaveDoLancamento(a) - chaveDoLancamento(b) || diaDe(a.data) - diaDe(b.data);
-  const receber = previstos.filter((l) => l.tipo === "entrada").sort(ordena);
-  const pagar = previstos.filter((l) => l.tipo === "saida").sort(ordena);
-  const totalRec = receber.reduce((s, l) => s + l.valor, 0);
-  const totalPag = pagar.reduce((s, l) => s + l.valor, 0);
-
-  const Lista = ({ titulo, itens, total, cor, tipo, qtdTotal, filtrando, somaFiltrada }) => (
-    <Card style={{ padding: 0, overflow: "hidden" }}>
-      <div style={{ padding: "14px 18px", borderBottom: `1px solid ${C.border2}`, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-        <div>
-          <div style={{ fontFamily: serif, fontSize: 18, color: cor }}>{titulo}</div>
-          <div style={{ fontSize: 18, fontFamily: serif, color: cor }}>{fmt(total)}</div>
-        </div>
-        <Btn onClick={() => onNova(tipo)} style={{ padding: "8px 12px", fontSize: 13, background: cor }}>
-          <Plus size={15} /> Nova
-        </Btn>
-      </div>
-      {/* busca local: cliente, descrição, categoria ou valor */}
-      <div style={{ display: "flex", gap: 10, alignItems: "center", padding: "10px 18px", borderBottom: `1px solid ${C.border2}`, background: "#fff" }}>
-        <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por cliente, descrição, categoria ou valor…"
-          style={{ ...inp, flex: 1, minWidth: 180, padding: "8px 12px", fontSize: 13 }} />
-        {filtrando && (
-          <button onClick={() => setBusca("")} className="cw-btn" style={{ fontSize: 12.5, color: C.text3, padding: "6px 8px", display: "flex", alignItems: "center", gap: 4 }}><X size={13} /> Limpar</button>
-        )}
-      </div>
-      {filtrando && (
-        <div style={{ padding: "8px 18px", fontSize: 12, color: C.text3, background: C.cream }}>{itens.length} de {qtdTotal} conta(s){itens.length ? ` · soma ${fmt(somaFiltrada)}` : ""}</div>
-      )}
-      {itens.length === 0 ? (
-        <Empty icon={Receipt} title={filtrando ? "Nada encontrado" : "Nada pendente"} sub={filtrando ? "Nenhuma conta com essa busca. Ajuste o texto." : `Sem contas a ${tipo === "entrada" ? "receber" : "pagar"}.`} />
-      ) : (
-        itens.map((l, i) => (
-          <div key={l.id} onClick={() => onAbrir && onAbrir(l)} title="Ver lançamento completo" style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 18px", borderBottom: i < itens.length - 1 ? `1px solid ${C.border2}` : "none", cursor: "pointer" }}>
-            <div style={{ textAlign: "center", minWidth: 38 }}>
-              <div style={{ fontSize: 11, fontWeight: 700, color: cor }}>{mesAnoCurto(l)}</div>
-              <div style={{ fontSize: 10, color: C.text4 }}>{(l.data || "").slice(0, 2) || "—"}</div>
-            </div>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                <span style={{ fontSize: 13.5, fontWeight: 600 }}>{l.descricao}</span>
-                {l.grupoRecorrencia && <Badge color={C.teal}>Recorrente</Badge>}
-                {l.boletoId && <span title="Boleto emitido" style={{ display: "inline-flex" }}><Barcode size={13} color={C.cafe} /></span>}
-                {l.anexo && <Paperclip size={12} color={C.text4} />}
-              </div>
-              <div style={{ fontSize: 11, color: C.text3 }}>{l.categoria}{l.subcategoria ? ` › ${l.subcategoria}` : ""}</div>
-            </div>
-            <div style={{ fontFamily: serif, fontSize: 15, color: cor, minWidth: 84, textAlign: "right" }}>{fmt(l.valor)}</div>
-            <div style={{ display: "flex", gap: 2 }} onClick={(e) => e.stopPropagation()}>
-              <button onClick={() => onBaixar(l)} title="Dar baixa (marcar pago/recebido)" className="cw-btn" style={{ color: C.green, padding: 5 }}><Check size={15} /></button>
-              <button onClick={() => onEditar(l)} title="Editar" className="cw-btn" style={{ color: C.text3, padding: 5 }}><Edit3 size={14} /></button>
-              <button onClick={() => onExcluir(l)} title="Excluir" className="cw-btn" style={{ color: C.red, padding: 5 }}><Trash2 size={14} /></button>
-            </div>
-          </div>
-        ))
-      )}
-    </Card>
-  );
-
-  const ehReceber = tipo === "entrada";
-  const itens = ehReceber ? receber : pagar;
-  const total = ehReceber ? totalRec : totalPag;
-  const cor = ehReceber ? C.green : C.red;
-
-  // Busca local da lista: por cliente, descrição, categoria ou valor. A descrição
-  // já traz o nome do cliente (ex.: "Reserva Reunião Small · Luiz Alberto…").
-  const termo = busca.trim().toLowerCase();
-  const itensFiltrados = termo
-    ? itens.filter((l) => `${l.descricao || ""} ${l.categoria || ""} ${l.subcategoria || ""} ${l.clienteNome || ""} ${l.valor}`.toLowerCase().includes(termo))
-    : itens;
-  const totalFiltrado = itensFiltrados.reduce((s, l) => s + l.valor, 0);
-
-  return (
-    <>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))", gap: 16, marginBottom: 18 }}>
-        <Kpi label={ehReceber ? "Total a receber" : "Total a pagar"} valor={total} icon={ehReceber ? ArrowUpRight : ArrowDownRight} cor={cor} sub={`${itens.length} contas`} />
-        <Kpi label="Saldo previsto" valor={totalRec - totalPag} icon={TrendingUp} cor={totalRec - totalPag >= 0 ? C.green : C.red} sub="A receber − a pagar" />
-      </div>
-      <div style={{ fontSize: 12, color: C.text3, marginBottom: 14, fontStyle: "italic" }}>
-        💡 Contas previstas (inclusive recorrentes) entram no DRE por <b>competência</b>, e saem do caixa só ao dar baixa.
-      </div>
-      <Lista titulo={ehReceber ? "Contas a receber" : "Contas a pagar"} itens={itensFiltrados} total={total} cor={cor} tipo={tipo}
-        qtdTotal={itens.length} filtrando={!!termo} somaFiltrada={totalFiltrado} />
-    </>
-  );
-}
-
-function ContaPRForm({ inicialTipo, contas, categorias, bankAccounts = [], clientes = [], onSave }) {
+function ContaPRForm({ inicialTipo, contas, categorias, bankAccounts = [], clientes = [], fornecedores = [], onSave }) {
   const tipo = inicialTipo;
   const ehReceber = tipo === "entrada";
   const permite = (secaoKey) => {
@@ -779,7 +701,7 @@ function ContaPRForm({ inicialTipo, contas, categorias, bankAccounts = [], clien
   const [f, setF] = useState(() => {
     const cat = cats[0]?.nome || "";
     return {
-      descricao: "", categoria: cat, subcategoria: subsDe(cat)[0] || "", valor: 0, contaId: contas[0]?.id || "", dataVencimento: "", dataPagamento: "", mesInicial: MES_ATUAL, anoInicial: ANO_ATUAL, recorrencia: "unica", nMeses: 6, clienteId: "",
+      descricao: "", categoria: cat, subcategoria: subsDe(cat)[0] || "", valor: 0, contaId: contas[0]?.id || "", dataVencimento: "", dataPagamento: "", mesInicial: MES_ATUAL, anoInicial: ANO_ATUAL, recorrencia: "unica", nMeses: 6, clienteId: "", fornecedorId: "",
       // Boleto (só conta a receber, só na demonstração). Liga se houver conta bancária.
       gerarBoleto: !MODO_REAL && ehReceber && bankAccounts.length > 0,
       bankAccountId: bankAccounts[0]?.id || "",
@@ -802,6 +724,7 @@ function ContaPRForm({ inicialTipo, contas, categorias, bankAccounts = [], clien
       data, dataVencimento: f.dataVencimento, dataPagamento: f.dataPagamento || "",
       status: pago ? "pago" : "previsto",
       recorrente: f.recorrencia === "mensal", clienteId, clienteNome, ano: f.anoInicial,
+      ...(!ehReceber && f.fornecedorId ? { fornecedorId: f.fornecedorId } : {}),
     };
     // Com o ano gravado, a recorrência pode passar de dezembro (12, 13… = jan, fev do ano seguinte).
     const start = f.mesInicial;
@@ -828,6 +751,15 @@ function ContaPRForm({ inicialTipo, contas, categorias, bankAccounts = [], clien
             <option value="">— sem cliente —</option>
             {clientes.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
           </select>
+        </Field>
+      )}
+      {!ehReceber && (
+        <Field label="Fornecedor (opcional)">
+          <select value={f.fornecedorId} onChange={(e) => setF({ ...f, fornecedorId: e.target.value })} style={inp}>
+            <option value="">— sem fornecedor —</option>
+            {fornecedores.map((x) => <option key={x.id} value={x.id}>{x.nome}</option>)}
+          </select>
+          {fornecedores.length === 0 && <div style={{ fontSize: 11, color: C.text4, marginTop: 4 }}>Cadastre em Pagamentos → Fornecedores para escolher aqui.</div>}
         </Field>
       )}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
@@ -883,7 +815,7 @@ function ContaPRForm({ inicialTipo, contas, categorias, bankAccounts = [], clien
       </Field>
       {f.recorrencia === "mensal" && (
         <Field label="Repetir por quantos meses">
-          <input type="number" min="1" max="12" value={f.nMeses} onChange={(e) => setF({ ...f, nMeses: Math.max(1, Math.min(12, +e.target.value)) })} style={inp} />
+          <input type="number" min="1" max="60" value={f.nMeses} onChange={(e) => setF({ ...f, nMeses: Math.max(1, Math.min(60, +e.target.value)) })} style={inp} />
           <div style={{ fontSize: 11, color: C.text4, marginTop: 5 }}>
             Gera {f.nMeses} lançamentos previstos (provisionados no DRE), de {MESES[f.mesInicial]}/{f.anoInicial} a {MESES[(f.mesInicial + f.nMeses - 1) % 12]}/{f.anoInicial + Math.floor((f.mesInicial + f.nMeses - 1) / 12)}.
           </div>
@@ -3623,7 +3555,7 @@ function Provisao({ store, activeUnit, lancamentos = [], categorias = [], unidad
 }
 
 // ===== FORMULÁRIOS =========================================================
-function LancamentoForm({ inicial, contas, categorias, clientes = [], onSave }) {
+function LancamentoForm({ inicial, contas, categorias, clientes = [], fornecedores = [], onSave }) {
   const permite = (secaoKey, tipo) => {
     const s = SECOES.find((x) => x.key === secaoKey);
     return !s || s.tipo === "ambos" || s.tipo === tipo;
@@ -3650,6 +3582,7 @@ function LancamentoForm({ inicial, contas, categorias, clientes = [], onSave }) 
       dataPagamento: init.dataPagamento || (init.status !== "previsto" ? (init.data || "") : ""),
       status: init.status || "pago",
       clienteId: init.clienteId || "",
+      fornecedorId: init.fornecedorId || "",
       pagadorNome: init.pagadorNome || "",
       anexo: init.anexo || null,
     };
@@ -3694,6 +3627,14 @@ function LancamentoForm({ inicial, contas, categorias, clientes = [], onSave }) 
             {clientes.length === 0 && <div style={{ fontSize: 11, color: C.text4, marginTop: 4 }}>Nenhum cliente cadastrado nesta unidade ainda.</div>}
           </Field>
         </>
+      )}
+      {f.tipo === "saida" && (
+        <Field label="Fornecedor (opcional)">
+          <select value={f.fornecedorId} onChange={(e) => setF({ ...f, fornecedorId: e.target.value })} style={inp}>
+            <option value="">— sem fornecedor —</option>
+            {fornecedores.map((x) => <option key={x.id} value={x.id}>{x.nome}</option>)}
+          </select>
+        </Field>
       )}
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
         <Field label="Valor (R$)">
@@ -3751,7 +3692,7 @@ function LancamentoForm({ inicial, contas, categorias, clientes = [], onSave }) 
         const pagadorNome = f.tipo === "entrada" ? (f.pagadorNome || "").trim() || null : null;
         // `data` (usado no extrato/dia) = pagamento, senão competência/vencimento.
         const data = f.dataPagamento || f.dataCompetencia || f.dataVencimento || "";
-        onSave({ ...f, clienteId, clienteNome, pagadorNome, data });
+        onSave({ ...f, clienteId, clienteNome, pagadorNome, fornecedorId: f.tipo === "saida" ? (f.fornecedorId || null) : null, data });
       }}>
         {inicial.id ? "Salvar lançamento" : "Adicionar lançamento"}
       </Btn>

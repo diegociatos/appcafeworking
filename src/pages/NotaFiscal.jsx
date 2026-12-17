@@ -1,11 +1,12 @@
 import { useState } from "react";
 import SelecionarCliente from "../components/SelecionarCliente.jsx";
 import {
-  FileText, Receipt, Plus, Download, XCircle, SlidersHorizontal, CheckCircle2,
+  ExternalLink, FileText, Receipt, Plus, Download, XCircle, SlidersHorizontal, CheckCircle2,
   Building2, Percent, ShieldCheck, Coins, KeyRound, UploadCloud, AlertTriangle, Search,
 } from "lucide-react";
 import { Card, Badge, Btn, PageHead, Modal, Field, Empty, FileInput } from "../components/ui.jsx";
 import { C, serif, sans, fmt, inp } from "../lib/theme.js";
+import { chaveDaNota, linkPortal, htmlEspelho } from "../lib/espelhoNota.js";
 import { useStore } from "../lib/store.jsx";
 import { nfseApi } from "../lib/nfseApi.js";
 import { buscarCnpj, buscarCep } from "../lib/lookup.js";
@@ -140,7 +141,10 @@ export default function NotaFiscal() {
                       <div style={{ fontSize: 10.5, color: C.text4 }}>ISS {fmt(n.iss || 0)}</div>
                     </div>
                     <div style={{ display: "flex", gap: 4 }}>
-                      <button onClick={() => baixarNota(n, "pdf")} title="PDF" className="cw-btn" style={{ color: C.cafe, padding: 6 }}><Download size={16} /></button>
+                      <button onClick={() => imprimirNota(n, unidadeAtiva?.nome)} title="PDF da nota (espelho)" aria-label={`PDF da nota ${n.numero || ""}`} className="cw-btn" style={{ color: C.cafe, padding: 6 }}><Download size={16} /></button>
+                      {linkPortal(chaveDaNota(n)) && (
+                        <a href={linkPortal(chaveDaNota(n))} target="_blank" rel="noreferrer" title="Abrir a nota oficial no Portal Nacional" aria-label={`Abrir a nota ${n.numero || ""} no Portal Nacional`} className="cw-btn" style={{ color: C.teal, padding: 6, display: "inline-flex" }}><ExternalLink size={16} /></a>
+                      )}
                       {n.status === "autorizada" && (
                         <button onClick={() => store.cancelarNF(n.id)} title="Cancelar nota" className="cw-btn" style={{ color: C.red, padding: 6 }}><XCircle size={16} /></button>
                       )}
@@ -172,21 +176,13 @@ export default function NotaFiscal() {
   );
 }
 
-function baixarNota(n, tipo) {
-  const txt = [
-    "CafeWorking · NFS-e (demonstração)",
-    "----------------------------------------",
-    `Número: ${n.numero}`,
-    `Tomador: ${n.tomador} (${n.tomadorDoc})`,
-    `Descrição: ${n.descricao}`,
-    `Valor: ${fmt(n.valor)} · ISS: ${fmt(n.iss || 0)}`,
-    `Emitida em: ${fmtData(n.emitidaEm)} · Status: ${n.status}`,
-  ].join("\n");
-  const url = URL.createObjectURL(new Blob([txt], { type: "text/plain" }));
-  const a = document.createElement("a");
-  a.href = url; a.download = `nfse-${n.numero}.${tipo === "pdf" ? "txt" : "xml"}`;
-  document.body.appendChild(a); a.click(); a.remove();
-  URL.revokeObjectURL(url);
+function imprimirNota(n, unidadeNome) {
+  const w = window.open("", "_blank");
+  if (!w) { window.alert("O navegador bloqueou a janela. Libere os pop-ups deste site e tente de novo."); return; }
+  w.document.write(htmlEspelho(n, unidadeNome));
+  w.document.close();
+  w.focus();
+  w.print();
 }
 
 function Kpi({ label, valor, icon: Icon, cor }) {
