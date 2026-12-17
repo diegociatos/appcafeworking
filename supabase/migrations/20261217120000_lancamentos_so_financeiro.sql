@@ -21,6 +21,13 @@ as $$
     'cafeteria', 'cafeteria-cmv',
     'loja', 'loja-cmv',
     'compra-estoque'
+  )
+  -- Complemento de reserva gravado por uma aba aberta antes desta versão (sem origem).
+  or (
+    p_doc ->> 'origem' is null
+    and coalesce(p_doc ->> 'tipo', '') = 'entrada'
+    and coalesce(p_doc ->> 'status', '') = 'previsto'
+    and coalesce(p_doc ->> 'descricao', '') like 'Complemento · %'
   );
 $$;
 

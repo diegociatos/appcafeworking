@@ -1322,9 +1322,14 @@ export function StoreProvider({ children }) {
   // quando confirma o pagamento. Retorna { aviso } para a tela mostrar.
   // `dataPagamento` (DD/MM/AAAA) é o que põe o dinheiro no mês certo do caixa;
   // sem ela o fluxo usaria o vencimento. Padrão: hoje.
-  const darBaixaLancamento = (id, { dataPagamento, contaId } = {}) => {
+  const darBaixaLancamento = (id, { dataPagamento, contaId } = {}, encargos = null) => {
     const lanc = lancamentos.find((l) => l.id === id);
     if (!lanc) return { ok: false };
+    // Baixa refeita: a multa e os juros da baixa anterior vão para a lixeira, para não contar duas vezes.
+    for (const l of lancamentos) {
+      if (l.origem === "encargos" && l.tituloId === id && !l.excluido) removeLancamento(l.id);
+    }
+    if (encargos) addLancamento(lanc.unidadeId, encargos);
     const patch = { status: "pago", dataPagamento: dataPagamento || _hojeBR(), ...(contaId ? { contaId } : {}) };
     updateLancamento(id, patch);
     if (lanc.cobrancaId || boletoEhReal(lanc.boletoId)) {

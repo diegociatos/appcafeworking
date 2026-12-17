@@ -40,6 +40,12 @@ test("filtra pelas contas pedidas", () => {
   assert.deepEqual(rodar({ idsContas: new Set(["b"]), saldoBase: 100 }).linhas.map((x) => [x.l.id, x.saldo]), [["outra-conta", 30]]);
 });
 
+test("reserva ainda não paga não entra, nem como previsto nem como atraso", () => {
+  const reservas = [l("r1", "entrada", 300, "28/12/2026", { origem: "reserva" }), l("r2", "entrada", 500, "10/11/2026", { origem: "reserva" })];
+  const r = projetarFluxo(reservas, { de: "2026-12-17", ate: "2026-12-31", saldoBase: 1000, hoje });
+  assert.deepEqual([r.linhas.length, r.saldoFim, r.emAtraso.qtd], [0, 1000, 0]);
+});
+
 test("título sem vencimento é contado, não projetado", () => {
   assert.equal(rodar().semData, 1);
 });

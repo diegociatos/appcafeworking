@@ -1,5 +1,5 @@
 // Fluxo de caixa projetado: saldo de hoje + o que está previsto, por vencimento.
-import { vencimentoReal, hojeSP } from "./financeiro.js";
+import { vencimentoReal, hojeSP, ehReservaPendente } from "./financeiro.js";
 
 const centavos = (v) => Math.round(v * 100) / 100;
 const chaveISO = (iso) => Number(String(iso).replace(/-/g, ""));
@@ -15,7 +15,7 @@ export function projetarFluxo(lancamentos = [], { de, ate, idsContas = null, sal
   let semData = 0;
   const futuros = [];
   for (const l of lancamentos) {
-    if (l?.status !== "previsto") continue;
+    if (l?.status !== "previsto" || ehReservaPendente(l)) continue;
     if (idsContas && !idsContas.has(l.contaId)) continue;
     const v = vencimentoReal(l);
     if (!v) { semData++; continue; }

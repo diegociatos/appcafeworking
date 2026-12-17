@@ -18,7 +18,7 @@ import { useStore, SECOES, COBRANCA_TEMPLATE_DEFAULT, MODO_REAL } from "../lib/s
 import {
   getCurrentCompetencia, anoDoLancamento, chaveDoLancamento, noPeriodo, anosDisponiveis, competenciaComAno,
 } from "../lib/dateUtils.js";
-import { resumoRecebiveis, hojeSP, ehNaoComercial, dataCaixa, mesesSemProvisao, vencimentosAte, vencimentoReal } from "../lib/financeiro.js";
+import { resumoRecebiveis, hojeSP, ehNaoComercial, dataCaixa, mesesSemProvisao, vencimentosAte, vencimentoReal, dataValidaCompleta } from "../lib/financeiro.js";
 import { gerarModeloFluxo, lerPlanilhaFluxo, validarLinhas, exportarExtratoExcel, exportarProvisaoExcel } from "../lib/fluxoImport.js";
 import { resumoOnline, cobrancasJaLancadas, competenciaDaCobranca, situacaoCobranca, hojeBRT, repassesDoAno, extratoGarantia, ROTULO_GARANTIA } from "../lib/recebimentosOnline.js";
 import { fetchGarantiasDb } from "../lib/supabaseDb.js";
@@ -125,8 +125,7 @@ export default function Financeiro({ finTab, setFinTab, go }) {
   // Baixa manual = registro contábil. Boleto/cobrança real não é tocado (o banco
   // baixa quando confirma o pagamento), sem e-mail de pago e sem nota automática.
   const darBaixa = (l, dados, encargos) => {
-    const r = store.darBaixaLancamento(l.id, dados);
-    if (r?.ok && encargos) store.addLancamento(activeUnit, encargos);
+    const r = store.darBaixaLancamento(l.id, dados, encargos);
     setAvisoBaixa(r?.aviso || "");
   };
 
@@ -208,7 +207,7 @@ export default function Financeiro({ finTab, setFinTab, go }) {
             onBaixar={darBaixa}
             onEditar={editar}
             onExcluir={(l) => store.removeLancamento(l.id)}
-            saldoPrevisto={_recebKpi.vencido.total + _recebKpi.a_vencer.total - aPagar}
+            saldoPrevisto={lancamentos.reduce((s, l) => s + (l.status !== "previsto" ? 0 : l.tipo === "entrada" ? l.valor : -l.valor), 0)}
           />
         )}
         {tab === "transferencias" && <Transferencias contas={contas} lancamentos={lancamentos} store={store} activeUnit={activeUnit} />}
@@ -733,6 +732,7 @@ function ContaPRForm({ inicialTipo, contas, categorias, bankAccounts = [], clien
     const clienteId = ehReceber ? (f.clienteId || null) : null;
     const clienteNome = clienteId ? (clientes.find((c) => c.id === clienteId)?.nome || "") : null;
     const pago = !!f.dataPagamento.trim();
+    if (pago && !dataValidaCompleta(f.dataPagamento)) { window.alert("A data de pagamento não é válida. Use DD/MM/AAAA (ex.: 15/12/2026) ou deixe em branco se a conta ainda não foi paga."); return; }
     // Data "oficial" do lançamento: pagamento (se já pago) senão vencimento.
     const data = f.dataPagamento || f.dataVencimento;
     const base = {
@@ -3020,8 +3020,7 @@ function Inadimplencia({ clientes = [], lancamentos = [], contas = [], categoria
   const porCliente = [...porClienteMap.values()].sort((a, b) => b.total - a.total);
 
   const receber = (l, dados, encargos) => {
-    const r = store.darBaixaLancamento(l.id, dados);
-    if (r?.ok && encargos) store.addLancamento(activeUnit, encargos);
+    const r = store.darBaixaLancamento(l.id, dados, encargos);
     if (r?.aviso) window.alert(r.aviso);
   };
   const encargosDe = (l) => calcularEncargos({ valor: l.valor, venc: vencimentoReal(l), hoje: hojeRef });
