@@ -40,6 +40,9 @@ verify_jwt = false
 verify_jwt = false
 [functions.rotina-diaria]
 verify_jwt = false
+# Chamada pela rotina-diaria com x-rotina-token; confere o segredo no código.
+[functions.fechar-consumos-cafeteria]
+verify_jwt = false
 [functions.cancelar-assinatura]
 verify_jwt = false
 [functions.documentos-assinatura]
