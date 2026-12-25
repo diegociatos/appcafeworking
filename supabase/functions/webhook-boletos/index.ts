@@ -6,13 +6,15 @@
 //   https://<project>.supabase.co/functions/v1/webhook-boletos?banco=inter
 //
 // IMPORTANTE: esta function deve rodar com --no-verify-jwt (os bancos não
-// enviam JWT do Supabase). A autenticidade é validada por banco (IP allowlist /
-// assinatura / segredo compartilhado em webhook_secret_ref).
+// enviam JWT do Supabase). O aviso não é prova de pagamento: cada boleto é
+// consultado no banco antes da baixa (_shared/baixaBoleto.ts).
 // ============================================================================
 
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { adminClient } from "../_shared/supabaseAdmin.ts";
-import { parseWebhook, BankError, type Banco } from "../_shared/banks/index.ts";
+import { getBankCredentials } from "../_shared/vault.ts";
+import { patchConfirmado } from "../_shared/baixaBoleto.ts";
+import { type BankAccount, BankError, type Banco, getProvider, parseWebhook } from "../_shared/banks/index.ts";
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
@@ -29,7 +31,8 @@ Deno.serve(async (req) => {
 
     for (const ev of eventos) {
       // Casa o boleto por banco_boleto_id (preferencial) ou nosso_numero.
-      let query = admin.from("boletos").select("id, status").limit(1);
+      let query = admin.from("boletos").select("id, bank_account_id, banco_boleto_id")
+        .in("status", ["emitido", "registrado", "vencido"]).limit(1);
       if (ev.bancoBoletoId) query = query.eq("banco_boleto_id", ev.bancoBoletoId);
       else if (ev.nossoNumero) query = query.eq("nosso_numero", ev.nossoNumero);
       else if (ev.seuNumero) query = query.eq("seu_numero", ev.seuNumero);
@@ -39,11 +42,16 @@ Deno.serve(async (req) => {
       const boleto = rows?.[0];
       if (!boleto) { resultados.push({ status: "nao-encontrado", matched: false }); continue; }
 
-      const patch: Record<string, unknown> = { status: ev.status, webhook_evento: ev.raw };
-      if (ev.status === "pago") patch.paid_at = ev.pagoEm ?? new Date().toISOString();
+      const { data: conta } = await admin.from("bank_accounts").select("*").eq("id", boleto.bank_account_id).maybeSingle();
+      if (!conta || !boleto.banco_boleto_id) { resultados.push({ status: "sem-conta", matched: false }); continue; }
+      const creds = await getBankCredentials(admin, (conta as { credenciais_ref: string }).credenciais_ref);
+      const situacao = await getProvider(conta as BankAccount, creds).consultarBoleto(boleto.banco_boleto_id);
+      const patch = patchConfirmado(situacao, ev.raw);
+      if (!patch) { resultados.push({ status: "nao-confirmado", matched: true }); continue; }
 
-      await admin.from("boletos").update(patch).eq("id", boleto.id);
-      resultados.push({ id: boleto.id, status: ev.status, matched: true });
+      const { error } = await admin.from("boletos").update(patch).eq("id", boleto.id);
+      if (error) throw new Error(error.message);
+      resultados.push({ status: situacao.status, matched: true });
     }
 
     // Responder 200 rápido — bancos reenviam em caso de erro/timeout.

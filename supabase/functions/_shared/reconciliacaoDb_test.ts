@@ -137,3 +137,15 @@ Deno.test("reconciliarFinanceiro: etapa que quebra ao ler o banco não derruba a
   assertEquals(r.asaas.erros, ["asaas: cobrancas: permission denied"]);
   assertEquals(r.boletos.divergencias.length, 1);
 });
+
+Deno.test("reconciliarFinanceiro: boletos corrigem sem ligar a correção do Asaas", async () => {
+  const { admin, updates } = bancoFalso({ cobrancas: [cob("a", "vencido")], boletos: [bol("1")] });
+  const reaplicados: string[] = [];
+  const r = await reconciliarFinanceiro(admin, HOJE, {
+    asaas: { consultar: () => Promise.resolve({ status: "RECEIVED" }), reaplicar: (e) => { reaplicados.push(e); return Promise.resolve(); } },
+    boletos: { consultar: () => Promise.resolve({ status: "pago", pagoEm: "2026-12-10" }) },
+  });
+  assertEquals([r.modo, r.modoBoletos], ["relatorio", "aplicar"]);
+  assertEquals(reaplicados, []);
+  assertEquals(updates, [{ tabela: "boletos", patch: { status: "pago", paid_at: "2026-12-10" } }]);
+});
