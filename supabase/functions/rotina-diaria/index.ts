@@ -13,8 +13,9 @@
 // 5. No último dia do mês, consolida os consumos da cafeteria em uma fatura.
 // 6. Régua de cobrança por e-mail (D-3, D0, D+1, D+7, D+15). Padrão: simulação.
 //    Liga com o secret REGUA_COBRANCA=ligada.
-// 7. Reconciliação com Asaas e Inter (pagamento que o webhook perdeu). Padrão:
-//    relatório. Corrige com o secret RECONCILIA_FINANCEIRO=aplicar.
+// 7. Reconciliação com Asaas e Inter (pagamento que o webhook perdeu). Asaas:
+//    relatório, corrige com RECONCILIA_FINANCEIRO=aplicar. Boletos do Inter:
+//    corrige por padrão, só relata com RECONCILIA_BOLETOS=relatorio.
 // Idempotente: rodar duas vezes no mesmo dia não repete aviso nem encerramento.
 // ============================================================================
 
@@ -162,21 +163,21 @@ Deno.serve(async (req) => {
   }
 
   // 7) reconciliação com Asaas e Inter: acha pagamento que o webhook perdeu.
-  //    Só corrige com RECONCILIA_FINANCEIRO=aplicar; sem isso apenas relata.
+  //    Asaas e boletos têm modos separados (ver reconciliacaoDb.ts).
   try {
     const r = await reconciliarFinanceiro(admin, hoje);
     const achados = [...r.asaas.divergencias.map((d) => `Asaas ${d.referencia}: ${d.de} → ${d.para}${d.corrigido ? " (corrigido)" : ""}`),
       ...r.boletos.divergencias.map((d) => `Boleto ${d.referencia}: ${d.de} → ${d.para}${d.corrigido ? " (corrigido)" : ""}`)];
     resumo.reconciliacao = {
-      modo: r.modo, asaas_verificadas: r.asaas.verificados, boletos_verificados: r.boletos.verificados,
+      modo: r.modo, modo_boletos: r.modoBoletos, asaas_verificadas: r.asaas.verificados, boletos_verificados: r.boletos.verificados,
       divergencias: achados.length, corrigidas: r.asaas.corrigidos + r.boletos.corrigidos,
     };
     resumo.erros.push(...r.asaas.erros.slice(0, 5), ...r.boletos.erros.slice(0, 5));
     if (achados.length) {
       await avisarEquipe(
-        r.modo === "aplicar" ? `Reconciliação financeira: ${achados.length} pagamento(s) acertado(s)` : `Reconciliação financeira: ${achados.length} divergência(s) com o banco`,
+        `Reconciliação financeira: ${achados.length} divergência(s) com o banco, ${r.asaas.corrigidos + r.boletos.corrigidos} corrigida(s)`,
         [
-          r.modo === "aplicar" ? "O banco mostra estes pagamentos/cancelamentos que o sistema não tinha recebido:" : "Modo relatório: nada foi alterado. O banco mostra estes pagamentos/cancelamentos que o sistema não recebeu:",
+          "O banco mostra estes pagamentos/cancelamentos que o sistema não tinha recebido. Só os marcados com (corrigido) foram alterados. No boleto muda apenas a situação dele: confira se o lançamento no financeiro também está baixado.",
           ...achados.slice(0, 20),
           ...(achados.length > 20 ? [`… e mais ${achados.length - 20}`] : []),
         ],

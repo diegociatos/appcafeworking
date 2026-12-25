@@ -2,9 +2,9 @@
 // Asaas — cliente HTTP e credenciais por unidade.
 //
 // A chave fica no Vault como asaas_<unidade> ({ api_key, ambiente }), gravada
-// pela tela de integrações do app (Edge salvar-integracao). Sem Vault, cai no
-// secret ASAAS_API_KEY (+ ASAAS_AMBIENTE). Sem nenhum dos dois, a unidade não
-// vende online.
+// pela tela de integrações do app (Edge salvar-integracao). Unidade própria sem
+// chave no Vault não vende online: nunca usa o secret ASAAS_API_KEY, que é da
+// CafeWorking (o dinheiro cairia na conta errada).
 //
 // Unidade de conta PARCEIRA (docs/PARCEIROS.md): sempre a credencial da
 // CafeWorking (Vault asaas_plataforma, senão o secret ASAAS_API_KEY). A chave
@@ -33,16 +33,17 @@ export interface CredAsaas {
 
 /** Credencial da conta Asaas da CafeWorking (a que cobra com split). */
 export function credenciaisPlataforma(admin: ClienteAsaas): Promise<CredAsaas | null> {
-  return lerCredencial(admin, REF_ASAAS_PLATAFORMA);
+  return lerCredencial(admin, REF_ASAAS_PLATAFORMA, true);
 }
 
 export async function credenciaisAsaas(admin: ClienteAsaas, unidadeId: string): Promise<CredAsaas | null> {
   // Erro ao ler a conta lança: melhor falhar do que cobrar parceiro com a chave errada.
   if (await unidadeEhParceira(admin, unidadeId)) return credenciaisPlataforma(admin);
-  return lerCredencial(admin, `asaas_${unidadeId}`);
+  return lerCredencial(admin, `asaas_${unidadeId}`, false);
 }
 
-async function lerCredencial(admin: ClienteAsaas, ref: string): Promise<CredAsaas | null> {
+/** `usarSecret`: só a credencial da plataforma pode cair no secret ASAAS_API_KEY. */
+async function lerCredencial(admin: ClienteAsaas, ref: string, usarSecret: boolean): Promise<CredAsaas | null> {
   let apiKey = "";
   let ambiente = "producao";
   try {
@@ -51,8 +52,8 @@ async function lerCredencial(admin: ClienteAsaas, ref: string): Promise<CredAsaa
       apiKey = data.api_key;
       ambiente = data.ambiente || "producao";
     }
-  } catch (_) { /* sem Vault → tenta secret */ }
-  if (!apiKey) {
+  } catch (_) { /* sem Vault */ }
+  if (!apiKey && usarSecret) {
     apiKey = Deno.env.get("ASAAS_API_KEY") || "";
     ambiente = Deno.env.get("ASAAS_AMBIENTE") || "producao";
   }

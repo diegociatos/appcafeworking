@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { divergenciaAsaas, divergenciaBoleto, fatiaDoDia, modoDaReconciliacao } from "./reconciliacao.ts";
+import { divergenciaAsaas, divergenciaBoleto, fatiaDoDia, modoDaReconciliacao, modoDosBoletos } from "./reconciliacao.ts";
 
 Deno.test("Asaas: pago no banco e vencido/pendente aqui vira PAYMENT_RECEIVED", () => {
   assertEquals(divergenciaAsaas({ status: "vencido" }, { status: "RECEIVED" }), { evento: "PAYMENT_RECEIVED", de: "vencido", para: "pago" });
@@ -60,4 +60,10 @@ Deno.test("modoDaReconciliacao: só 'aplicar' corrige; o resto só relata", () =
   assertEquals(modoDaReconciliacao(" APLICAR "), "aplicar");
   assertEquals(modoDaReconciliacao("sim"), "relatorio");
   assertEquals(modoDaReconciliacao(undefined), "relatorio");
+});
+
+Deno.test("modoDosBoletos: corrige por padrão; 'relatorio' desliga", () => {
+  assertEquals(modoDosBoletos(undefined), "aplicar");
+  assertEquals(modoDosBoletos(""), "aplicar");
+  assertEquals(modoDosBoletos(" Relatorio "), "relatorio");
 });

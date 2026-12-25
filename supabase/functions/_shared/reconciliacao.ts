@@ -74,6 +74,15 @@ export function fatiaDoDia<T>(lista: T[], limite: number, hoje: string): T[] {
 
 export type ModoReconciliacao = "relatorio" | "aplicar";
 
+/**
+ * Boletos de banco corrigem por padrão: a baixa só muda o status do boleto
+ * (não emite nota, não avisa cliente, não mexe no lançamento). Para voltar a só
+ * relatar: secret RECONCILIA_BOLETOS=relatorio.
+ */
+export function modoDosBoletos(valor: string | undefined = Deno.env.get("RECONCILIA_BOLETOS")): ModoReconciliacao {
+  return String(valor || "").trim().toLowerCase() === "relatorio" ? "relatorio" : "aplicar";
+}
+
 export function modoDaReconciliacao(valor: string | undefined = Deno.env.get("RECONCILIA_FINANCEIRO")): ModoReconciliacao {
   return String(valor || "").trim().toLowerCase() === "aplicar" ? "aplicar" : "relatorio";
 }

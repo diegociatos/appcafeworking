@@ -109,6 +109,10 @@ Deno.test("credenciaisAsaas: unidade parceira usa a conta da CafeWorking, nunca 
 
     cofre.asaas_un_cw = { api_key: "$chave_da_unidade_propria", ambiente: "producao" };
     assertEquals((await credenciaisAsaas(admin, "un_cw"))?.apiKey, "$chave_da_unidade_propria");
+
+    // própria sem chave: não vende. Nunca cobra na conta da CafeWorking.
+    delete cofre.asaas_un_cw;
+    assertEquals(await credenciaisAsaas(admin, "un_cw"), null);
   } finally {
     if (antes === undefined) Deno.env.delete("ASAAS_API_KEY"); else Deno.env.set("ASAAS_API_KEY", antes);
   }

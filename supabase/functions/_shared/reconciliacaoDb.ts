@@ -1,11 +1,11 @@
 // ============================================================================
 // Reconciliação diária — pergunta ao Asaas e ao Inter o que mudou sem webhook.
 //
-// MODO (secret RECONCILIA_FINANCEIRO):
-//   "aplicar"  → corrige (Asaas: repete o evento pelo asaas-webhook, que já é
-//                idempotente e faz baixa, nota e avisos; Inter: atualiza o boleto)
-//   qualquer outro valor (ou ausente) → RELATÓRIO: só lista as divergências.
-// Padrão é relatório, para a primeira rodada em produção nunca mexer sozinha.
+// MODO, separado por etapa:
+//   Asaas (secret RECONCILIA_FINANCEIRO): só corrige com "aplicar", porque
+//     repete o evento pelo asaas-webhook, que faz baixa, nota e avisos.
+//   Boletos (secret RECONCILIA_BOLETOS): corrige por padrão (só o status do
+//     boleto); "relatorio" desliga.
 //
 // Limites: poucas consultas por rodada (cada uma é uma chamada externa) e um
 // prazo de relógio; o que sobrar entra na fatia do dia seguinte.
@@ -17,11 +17,12 @@ import { getBankCredentials } from "./vault.ts";
 import { type BankAccount, getProvider } from "./banks/index.ts";
 import {
   type DivergenciaAsaas, divergenciaAsaas, divergenciaBoleto, fatiaDoDia, type ModoReconciliacao, modoDaReconciliacao,
+  modoDosBoletos,
 } from "./reconciliacao.ts";
 import { somarDias } from "./ciclo.ts";
 
 export const MAX_ASAAS_POR_RODADA = 120;
-export const MAX_BOLETOS_POR_RODADA = 40;
+export const MAX_BOLETOS_POR_RODADA = 100;
 /** Teto de tempo da etapa (a rotina-diaria ainda tem outras etapas e o limite da função). */
 export const PRAZO_ETAPA_MS = 45_000;
 
@@ -43,6 +44,7 @@ export interface ResultadoEtapa {
 
 export interface ResultadoReconciliacao {
   modo: ModoReconciliacao;
+  modoBoletos: ModoReconciliacao;
   asaas: ResultadoEtapa;
   boletos: ResultadoEtapa;
 }
@@ -141,7 +143,7 @@ export interface OpcoesBoletos {
 }
 
 export async function reconciliarBoletos(admin: SupabaseClient, hoje: string, opts: OpcoesBoletos = {}): Promise<ResultadoEtapa> {
-  const modo = opts.modo ?? modoDaReconciliacao();
+  const modo = opts.modo ?? modoDosBoletos();
   const limite = opts.limite ?? MAX_BOLETOS_POR_RODADA;
   const limiteTempo = Date.now() + (opts.prazoMs ?? PRAZO_ETAPA_MS);
   const r = vazia();
@@ -197,14 +199,16 @@ export async function reconciliarFinanceiro(
   hoje: string,
   opts: { asaas?: OpcoesAsaas; boletos?: OpcoesBoletos } = {},
 ): Promise<ResultadoReconciliacao> {
-  const modo = opts.asaas?.modo ?? opts.boletos?.modo ?? modoDaReconciliacao();
+  const modo = opts.asaas?.modo ?? modoDaReconciliacao();
+  const modoBoletos = opts.boletos?.modo ?? modoDosBoletos();
   // uma etapa fora do ar não derruba a outra
   const guardar = async (f: () => Promise<ResultadoEtapa>, nome: string): Promise<ResultadoEtapa> => {
     try { return await f(); } catch (e) { const x = vazia(); x.erros.push(`${nome}: ${(e as Error).message}`); return x; }
   };
   return {
     modo,
+    modoBoletos,
     asaas: await guardar(() => reconciliarAsaas(admin, hoje, { ...opts.asaas, modo }), "asaas"),
-    boletos: await guardar(() => reconciliarBoletos(admin, hoje, { ...opts.boletos, modo }), "boletos"),
+    boletos: await guardar(() => reconciliarBoletos(admin, hoje, { ...opts.boletos, modo: modoBoletos }), "boletos"),
   };
 }
