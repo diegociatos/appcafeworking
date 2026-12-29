@@ -1190,7 +1190,11 @@ function FaturarContratoForm({ contrato, store, activeUnit, bankAccounts, onClos
       inicial={{ sacado: contrato.cliente, sacadoDocumento: contrato.documento, email, emailsAdicionais, valor, vencimento, instrucoes: descricao, cep: cliente.cep, logradouro: cliente.endereco, numero: cliente.numero, bairro: cliente.bairro, cidade: cliente.cidade, uf: cliente.uf }}
       onEmitir={async (dados) => {
         // Com nota junto, o boleto não manda o e-mail dele: um e-mail só (boleto + nota).
-        const boleto = await store.emitirBoletoConfirmado(activeUnit, dados, { semAviso: emitirNota });
+        // Sem parcela livre no contrato, o store cria o lançamento previsto do boleto (Contas a Receber).
+        const boleto = await store.emitirBoletoConfirmado(activeUnit, dados, {
+          semAviso: emitirNota, provisaoId: provisao?.id,
+          lancamento: { clienteId: contrato.clienteId || undefined, contratoId: contrato.id, descricao },
+        });
         if (provisao?.id && boleto?.id) store.updateLancamento(provisao.id, { boletoId: boleto.id, valor: dados.valor, data: `${dados.vencimento.slice(8, 10)}/${dados.vencimento.slice(5, 7)}/${dados.vencimento.slice(0, 4)}` });
         const fiscal = await emitirNotaDoFaturamento({
           boletoId: boleto?.id, valorFinal: dados.valor,

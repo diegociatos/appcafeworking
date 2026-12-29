@@ -25,6 +25,7 @@ import {
 import { getCurrentCompetencia, parseDateToCompetencia, anoDoLancamento } from "./dateUtils.js";
 import { montarTransferencia, idsDoPar } from "./transferencias.js";
 import { parcelasDaConta } from "./contasPR.js";
+import { lancamentoDoBoleto } from "./faturamento.js";
 import { legacyReservaToDateRange, dateRangeToLegacy, temConflito, TZ } from "./reservas.js";
 import { reservasApi } from "./reservasApi.js";
 import { notificacoesApi } from "./notificacoesApi.js";
@@ -1256,8 +1257,24 @@ export function StoreProvider({ children }) {
     return novo;
   };
 
+  // Boleto emitido sem parcela de contrato para ele (Boletos, Cobranças, ou contrato sem parcela
+  // livre) nasce com o lançamento previsto: sem ele o título não aparece em Contas a Receber e o
+  // pagamento não tem onde ser baixado. Quem já tem a parcela (opts.provisaoId) liga ela mesmo.
+  // opts.lancamento = { clienteId, contratoId, descricao, subcategoria }.
+  const _lancamentoDoBoletoEmitido = (unidadeId, b, opts) => {
+    if (opts.provisaoId || !b?.id) return;
+    const doc = String(b.sacadoDocumento || "").replace(/\D/g, "");
+    const cli = !opts.lancamento?.clienteId && doc ? clientes.find((c) => String(c.cnpj || c.documento || "").replace(/\D/g, "") === doc) : null;
+    const l = lancamentoDoBoleto(b, { ...opts.lancamento, ...(cli ? { clienteId: cli.id } : {}) });
+    if (l) addLancamento(unidadeId, l);
+  };
+
   const emitirBoletoConfirmado = async (unidadeId, dados, opts = {}) => {
-    if (!boletosApi.configured) return emitirBoleto(unidadeId, dados, opts);
+    if (!boletosApi.configured) {
+      const novo = emitirBoleto(unidadeId, dados, opts);
+      _lancamentoDoBoletoEmitido(unidadeId, novo, opts);
+      return novo;
+    }
     const { boleto } = await boletosApi.emitir({
       bank_account_id: dados.bankAccountId, sacado: dados.sacado,
       sacado_documento: dados.sacadoDocumento, sacado_email: dados.sacadoEmail,
@@ -1269,6 +1286,7 @@ export function StoreProvider({ children }) {
     if (!boleto?.id) throw new Error("O banco não confirmou o boleto. Consulte a emissão antes de tentar novamente.");
     const b = _mapApiBoleto(boleto, unidadeId);
     setBoletos(bs => [...bs.filter(x => x.id !== b.id), b]);
+    _lancamentoDoBoletoEmitido(unidadeId, b, opts);
     // semAviso: quando a nota sai junto, o e-mail (boleto + nota) é mandado uma vez
     // só depois, por avisarFaturamentoEmail — aqui não dispara para não duplicar.
     if (!opts.semAviso) _avisarBoletoEmail(unidadeId, b, dados.sacadoEmails || dados.sacadoEmail);
