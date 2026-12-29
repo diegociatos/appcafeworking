@@ -4,7 +4,7 @@ import { Card, Badge, Btn, Empty } from "../components/ui.jsx";
 import { C, serif, fmt, inp } from "../lib/theme.js";
 import { hojeBRT } from "../lib/recebimentosOnline.js";
 import { brDeISO } from "../lib/inadimplencia.js";
-import { montarFaturamento, filtrar, resumir, contratosSemFaturamento } from "../lib/faturamento.js";
+import { montarFaturamento, filtrar, resumir, contratosSemFaturamento, contratosPrazoEncerrado } from "../lib/faturamento.js";
 import { fetchEnviosFaturamentoDb } from "../lib/supabaseDb.js";
 import { boletosApi } from "../lib/boletosApi.js";
 import { asaasApi } from "../lib/asaasApi.js";
@@ -52,6 +52,7 @@ export default function Faturamento({ store, activeUnit, clientes = [], lancamen
   const [ocupado, setOcupado] = useState(null);
   const [aviso, setAviso] = useState(null);
   const [verContratos, setVerContratos] = useState(false);
+  const [verEncerrados, setVerEncerrados] = useState(false);
 
   const carregarEnvios = useCallback(() => fetchEnviosFaturamentoDb(activeUnit), [activeUnit]);
   useEffect(() => {
@@ -76,6 +77,8 @@ export default function Faturamento({ store, activeUnit, clientes = [], lancamen
   const resumo = useMemo(() => resumir(doMes), [doMes]);
   const visiveis = useMemo(() => filtrar(titulos, { ano, mes, base, situacao, busca }), [titulos, ano, mes, base, situacao, busca]);
   const semFaturar = useMemo(() => contratosSemFaturamento(contratos, titulos, { ano, mes }), [contratos, titulos, ano, mes]);
+  // Contrato "ativo" que passou do prazo não gera mais parcela: o boleto que sair dele não tem onde ser baixado.
+  const prazoEncerrado = useMemo(() => contratosPrazoEncerrado(contratos, { ano, mes }), [contratos, ano, mes]);
 
   const anos = useMemo(() => {
     const s = new Set([Number(hoje.slice(0, 4)), ano]);
@@ -225,6 +228,25 @@ export default function Faturamento({ store, activeUnit, clientes = [], lancamen
           {verContratos && (
             <ul style={{ marginTop: 8, paddingLeft: 25, display: "grid", gap: 4 }}>
               {semFaturar.map((c) => <li key={c.id}><b>{c.cliente}</b>{c.plano ? ` · ${c.plano}` : ""}{c.valorMensal ? ` · ${fmt(c.valorMensal)}` : ""}</li>)}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {prazoEncerrado.length > 0 && (
+        <div style={{ background: C.amberPale, border: `1px solid ${C.amber}40`, borderRadius: 12, padding: "10px 14px", marginBottom: 14, fontSize: 12.5, color: C.text2 }}>
+          <div style={{ display: "flex", gap: 9, alignItems: "center" }}>
+            <AlertTriangle size={16} color={C.amber} style={{ flexShrink: 0 }} />
+            <span style={{ flex: 1 }}>
+              {prazoEncerrado.length === 1 ? "1 contrato ativo está" : `${prazoEncerrado.length} contratos ativos estão`} com o prazo encerrado antes de {MESES[mes].toLowerCase()} de {ano} e não geram mais parcela. Renove ou encerre em Contratos.
+            </span>
+            <button type="button" className="cw-btn" aria-expanded={verEncerrados} onClick={() => setVerEncerrados(!verEncerrados)} style={{ color: C.cafe, fontWeight: 600, fontSize: 12.5 }}>
+              {verEncerrados ? "Ocultar" : "Ver Quais"}
+            </button>
+          </div>
+          {verEncerrados && (
+            <ul style={{ marginTop: 8, paddingLeft: 25, display: "grid", gap: 4 }}>
+              {prazoEncerrado.map((c) => <li key={c.id}><b>{c.cliente}</b>{c.plano ? ` · ${c.plano}` : ""}{c.valorMensal ? ` · ${fmt(c.valorMensal)}` : ""}</li>)}
             </ul>
           )}
         </div>

@@ -12,6 +12,7 @@
 
 import { competenciaBRT, hojeBRT, valorRecebido } from "./recebimentosOnline.js";
 import { diasEntreISO } from "./inadimplencia.js";
+import { dataBRdeISO } from "./contasPR.js";
 
 const arred2 = (n) => Math.round(n * 100) / 100;
 const soDigitos = (s) => String(s || "").replace(/\D/g, "");
@@ -35,8 +36,17 @@ function emailDoTitulo(envios, campo, valor) {
   return { estado: "sem_registro", em: null };
 }
 
+// O banco grava o dia do pagamento como meia-noite UTC ("2026-12-24 00:00:00+00"). Lido como
+// instante e convertido para Brasília, vira 23/12. Meia-noite UTC é só a data: fica "AAAA-MM-DD".
+// Instante real (hora diferente de 00:00:00) segue como veio.
+const MEIA_NOITE_UTC = /^(\d{4}-\d{2}-\d{2})[T ]00:00:00(?:\.0+)?(?:Z|[+-]00(?::?00)?)$/;
+export const diaDoPagamento = (em) => {
+  const m = MEIA_NOITE_UTC.exec(String(em || ""));
+  return m ? m[1] : em || null;
+};
+
 function pagamentoDe(pago, em, vencimento, hoje, statusVencido) {
-  if (pago) return { estado: "pago", em: em || null, dias: 0 };
+  if (pago) return { estado: "pago", em: diaDoPagamento(em), dias: 0 };
   const dias = vencimento ? diasEntreISO(vencimento, hoje) : 0;
   if (dias > 0 || statusVencido) return { estado: "vencido", em: null, dias: Math.max(0, dias) };
   return { estado: "aberto", em: null, dias: 0 };
@@ -148,5 +158,39 @@ export function contratosSemFaturamento(contratos = [], titulos = [], { ano, mes
     if (!vigente) return false;
     const doc = soDigitos(c.documento);
     return !(ids.has(c.id) || (doc && docs.has(doc)) || nomes.has(semAcento(c.cliente)));
+  });
+}
+
+/**
+ * Lançamento previsto de um boleto emitido sem parcela de contrato para ele. Sem isto o boleto
+ * existe no banco mas não aparece em Contas a Receber, e o pagamento dele não tem onde ser baixado.
+ * `ctx`: { clienteId, contratoId, descricao, subcategoria }. A conta bancária fica em branco:
+ * quem dá a baixa escolhe. Devolve null se o boleto não tem id ou vencimento válido.
+ */
+export function lancamentoDoBoleto(boleto, ctx = {}) {
+  const venc = String(boleto?.vencimento || "").slice(0, 10);
+  const dataBR = dataBRdeISO(venc);
+  if (!boleto?.id || !dataBR) return null;
+  const l = {
+    tipo: "entrada", status: "previsto", boletoId: boleto.id,
+    descricao: ctx.descricao || `Boleto · ${boleto.sacado || "cliente"}`,
+    categoria: "Receita Operacional Bruta", subcategoria: ctx.subcategoria || "",
+    valor: Number(boleto.valor) || 0,
+    data: dataBR, dataVencimento: dataBR, mes: Number(venc.slice(5, 7)) - 1, ano: Number(venc.slice(0, 4)),
+    origem: "boleto",
+  };
+  if (ctx.clienteId) l.clienteId = ctx.clienteId;
+  if (ctx.contratoId) { l.contratoId = ctx.contratoId; l.recorrente = true; }
+  return l;
+}
+
+/** Contratos mensais ainda "ativos" cuja última parcela veio antes do mês: não geram mais parcela. */
+export function contratosPrazoEncerrado(contratos = [], { ano, mes }) {
+  const comp = ano * 12 + mes;
+  return contratos.filter((c) => {
+    if (c.status !== "ativo" || c.periodicidade === "anual") return false;
+    const inicio = Number(c.anoInicial) * 12 + Number(c.mesInicial);
+    if (!Number.isFinite(inicio)) return false;
+    return comp >= inicio + Math.max(1, Number(c.meses) || 1);
   });
 }
