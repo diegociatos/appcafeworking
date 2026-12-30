@@ -25,6 +25,7 @@ import {
 import { getCurrentCompetencia, parseDateToCompetencia, anoDoLancamento } from "./dateUtils.js";
 import { montarTransferencia, idsDoPar } from "./transferencias.js";
 import { parcelasDaConta } from "./contasPR.js";
+import { consumoDoPedido, baixarEstoque, cmvDoConsumo } from "./cafeEstoque.js";
 import { lancamentoDoBoleto } from "./faturamento.js";
 import { legacyReservaToDateRange, dateRangeToLegacy, temConflito, TZ } from "./reservas.js";
 import { reservasApi } from "./reservasApi.js";
@@ -546,30 +547,11 @@ export function StoreProvider({ children }) {
     // legado), preservando produtos cadastrados antes da ficha técnica.
     let cmv = 0;
     if (p.itens?.length) {
-      const consumo = {}; // nome do insumo → quantidade total a baixar
-      p.itens.forEach((x) => {
-        const prod = catalogo.find(
-          (it) => it.tipo === "produto" && it.unidadeId === unidadeId && it.nome === x.nome
-        );
-        const ficha = prod?.ficha;
-        const q = x.q || 1;
-        if (ficha && ficha.length) {
-          ficha.forEach((f) => {
-            if (!f.nome) return;
-            consumo[f.nome] = (consumo[f.nome] || 0) + (f.qtd || 1) * q;
-          });
-        } else {
-          consumo[x.nome] = (consumo[x.nome] || 0) + q;
-        }
-      });
-      setEstoque((es) => es.map((it) => {
-        if (it.unidadeId !== unidadeId || !(it.nome in consumo)) return it;
-        return { ...it, quantidade: Math.max(0, it.quantidade - consumo[it.nome]) };
-      }));
-      cmv = Object.entries(consumo).reduce((s, [nome, qtd]) => {
-        const e = estoque.find((x) => x.unidadeId === unidadeId && x.nome === nome);
-        return s + (e ? e.custo * qtd : 0);
-      }, 0);
+      // Regras em lib/cafeEstoque.js: a venda nunca é barrada, o estoque pode ficar
+      // negativo (sinalizado em Estoque e no Painel) e o CMV vem do custo dos insumos.
+      const consumo = consumoDoPedido(p.itens, catalogo, unidadeId);
+      setEstoque((es) => baixarEstoque(es, unidadeId, consumo));
+      cmv = cmvDoConsumo(estoque, unidadeId, consumo);
       // Fallback: nenhum insumo bateu no estoque → usa o CMV informado nos itens.
       if (cmv === 0) cmv = p.itens.reduce((s, x) => s + (x.cmv || 0) * (x.q || 1), 0);
     }
@@ -876,6 +858,7 @@ export function StoreProvider({ children }) {
   const estoqueDe = (unidadeId) => estoque.filter((e) => e.unidadeId === unidadeId);
   const estoqueBaixoDe = (unidadeId) =>
     estoque.filter((e) => e.unidadeId === unidadeId && e.quantidade <= e.estoqueMinimo);
+  const estoqueNegativoDe = (unidadeId) => estoque.filter((e) => e.unidadeId === unidadeId && Number(e.quantidade) < 0);
   const addItemEstoque = (unidadeId, it) =>
     setEstoque((es) => [...es, { id: "es" + Date.now(), unidadeId, quantidade: 0, estoqueMinimo: 0, unidade: "un", custo: 0, ...it }]);
   const updateItemEstoque = (id, patch) =>
@@ -1819,7 +1802,7 @@ export function StoreProvider({ children }) {
       boletosDe, emitirBoleto, emitirBoletoConfirmado, avisarFaturamentoEmail, cancelarBoleto, baixarBoleto, darBaixaLancamento, sincronizarBoleto,
       contratos, contratosDe, contratosVencendoDe, mesFimContrato, anoFimContrato, anoInicialContrato, compInicioContrato, compFimContrato,
       addContrato, updateContrato, renovarContrato, encerrarContrato,
-      estoque, estoqueDe, estoqueBaixoDe, addItemEstoque, updateItemEstoque, removeItemEstoque, ajustarEstoque, comprarEstoque, venderEstoque, registrarSaidaEstoque,
+      estoque, estoqueDe, estoqueBaixoDe, estoqueNegativoDe, addItemEstoque, updateItemEstoque, removeItemEstoque, ajustarEstoque, comprarEstoque, venderEstoque, registrarSaidaEstoque,
       patrimonio, patrimonioDe, addAtivo, updateAtivo, removeAtivo,
       configFiscal, configFiscalDe, updateConfigFiscal, salvarConfigFiscal, notasFiscais, notasFiscaisDe, emitirNFSe, cancelarNF, salvarCertificadoFiscal,
       cobrancas, cobrancasDe,
