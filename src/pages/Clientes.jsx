@@ -4,12 +4,13 @@ import { clientesDuplicados, canonicoDoGrupo, docDoCliente } from "../lib/client
 import {
   Plus, Users, Briefcase, ChevronRight, ChevronLeft, FileText,
   Building, Mail, Phone, FileCheck, PackageCheck,
-  AlertCircle, MapPin, Edit3, Trash2, Search, X, Send, Smartphone, Clock,
+  AlertCircle, MapPin, Edit3, Trash2, Search, X, Send, Smartphone, Clock, Download,
 } from "lucide-react";
 import { Card, Badge, Btn, PageHead, Empty, Modal, Field, ConfirmDialog } from "../components/ui.jsx";
 import { C, serif, fmt, inp } from "../lib/theme.js";
 import { useStore, PERFIS } from "../lib/store.jsx";
 import Ficha360Cliente from "../components/Ficha360Cliente.jsx";
+import { baixarCSV, hojeArquivo } from "../lib/exportarTabela.js";
 import { buscarCnpj, buscarCep } from "../lib/lookup.js";
 import { textoDesde } from "../lib/unidadeNome.js";
 import { acessoClienteApi, situacaoAcesso } from "../lib/acessoClienteApi.js";
@@ -125,6 +126,13 @@ export default function Clientes({ go }) {
                 <Send size={15} /> Enviar acesso a todos com e-mail e sem login ({semAcesso.length})
               </Btn>
             )}
+            <Btn variant="ghost" disabled={!lista.length} onClick={() => baixarCSV(`clientes-${hojeArquivo()}`, [
+              { titulo: "Nome", valor: (c) => c.nome }, { titulo: "CNPJ/CPF", valor: (c) => c.cnpj }, { titulo: "Situação", valor: (c) => c.status },
+              { titulo: "Vínculo", valor: (c) => (c.vinculo === "avulso" ? "Avulso" : "Contrato") }, { titulo: "Plano", valor: (c) => c.plano },
+              { titulo: "E-mail", valor: (c) => c.email }, { titulo: "Telefone", valor: (c) => c.telefone || c.tel }, { titulo: "Cliente desde", valor: (c) => c.desde },
+            ], lista)}>
+              <Download size={15} /> Exportar Excel (CSV)
+            </Btn>
             <Btn onClick={() => setEditar({})}>
               <Plus size={16} /> Novo cliente
             </Btn>
