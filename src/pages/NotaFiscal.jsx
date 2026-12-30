@@ -10,6 +10,8 @@ import { chaveDaNota, linkPortal, htmlEspelho } from "../lib/espelhoNota.js";
 import { useStore } from "../lib/store.jsx";
 import { nfseApi } from "../lib/nfseApi.js";
 import { buscarCnpj, buscarCep } from "../lib/lookup.js";
+import { comparativoIss } from "../lib/iss.js";
+import { podeLerEntidade } from "../lib/permissoes.js";
 
 const STATUS = {
   autorizada: { label: "Autorizada", cor: C.green, bg: C.greenPale },
@@ -47,7 +49,10 @@ export default function NotaFiscal() {
 
   const simuladas = notas.filter((n) => n.status === "simulada").length;
   const faturado = notas.filter((n) => n.status === "autorizada").reduce((s, n) => s + n.valor, 0);
-  const issTotal = notas.filter((n) => n.status === "autorizada").reduce((s, n) => s + (n.iss || 0), 0);
+  // ISS destacado (nas notas) e ISS recolhido (guias pagas) são coisas diferentes: ver lib/iss.js.
+  const anoIss = new Date().getFullYear();
+  const veLancamentos = podeLerEntidade(store.perfil, "lancamentos");
+  const iss = comparativoIss(notas, veLancamentos ? store.lancamentosDe(activeUnit) : [], { ano: anoIss });
   const ativa = cfg?.emissaoAtiva;
 
   // Filtro local: busca por tomador/número/descrição + período de emissão.
@@ -97,7 +102,8 @@ export default function NotaFiscal() {
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(190px,1fr))", gap: 16, marginBottom: 18 }}>
             <Kpi label="Notas emitidas" valor={notas.filter((n) => n.status === "autorizada").length} icon={Receipt} cor={C.teal} />
             <Kpi label="Faturado (NFS-e)" valor={fmt(faturado)} icon={Coins} cor={C.cafe} />
-            <Kpi label="ISS recolhido" valor={fmt(issTotal)} icon={Percent} cor={C.amber} />
+            <Kpi label={`ISS Destacado nas Notas · ${anoIss}`} valor={fmt(iss.destacado)} icon={Percent} cor={C.amber} ajuda="Imposto que consta nas notas autorizadas. É o devido sobre o faturado, não o que já foi pago." />
+            {veLancamentos && <Kpi label={`ISS Recolhido (Guias Pagas) · ${anoIss}`} valor={fmt(iss.recolhido)} icon={Percent} cor={C.teal} ajuda={iss.guias ? `${iss.guias} guia(s) paga(s) com subcategoria ISS em Contas a Pagar.` : "Nenhuma guia de ISS paga. No Simples Nacional o ISS vai dentro do DAS, sem guia separada."} />}
           </div>
           {notas.length > 0 && (
             <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 14 }}>
@@ -185,13 +191,14 @@ function imprimirNota(n, unidadeNome) {
   w.print();
 }
 
-function Kpi({ label, valor, icon: Icon, cor }) {
+function Kpi({ label, valor, icon: Icon, cor, ajuda }) {
   return (
     <Card>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <div>
           <div style={{ fontSize: 12.5, color: C.text3 }}>{label}</div>
           <div style={{ fontFamily: serif, fontSize: 23, color: C.text, marginTop: 4 }}>{valor}</div>
+          {ajuda && <div style={{ fontSize: 11, color: C.text4, marginTop: 4, maxWidth: 240 }}>{ajuda}</div>}
         </div>
         <div style={{ width: 40, height: 40, borderRadius: 11, background: `${cor}16`, display: "grid", placeItems: "center" }}><Icon size={19} color={cor} /></div>
       </div>
