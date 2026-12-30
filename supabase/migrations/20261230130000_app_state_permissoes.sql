@@ -13,7 +13,7 @@
 -- políticas atuais. Fonte da matriz: src/lib/permissoes.js (ENTIDADES), testada.
 --
 -- 1) Dinheiro e contratos: só administrador da plataforma, master e financeiro
---    leem e gravam (contratos, contas bancárias, patrimônio).
+--    leem e gravam (contratos, contas bancárias, patrimônio, extrato bancário importado).
 -- 2) Configuração (planos, plano de contas, desconto de venda, modelo de
 --    cobrança, preferências de notificação): toda a equipe lê, só a gestão grava.
 --
@@ -29,11 +29,11 @@
 create policy "app_state: dados da gestao" on public.app_state
   as restrictive for all
   using (
-    entity not in ('contratos', 'contas', 'patrimonio')
+    entity not in ('contratos', 'contas', 'patrimonio', 'extratoBancario')
     or is_platform_admin() or is_unidade_financeiro(unidade_id)
   )
   with check (
-    entity not in ('contratos', 'contas', 'patrimonio')
+    entity not in ('contratos', 'contas', 'patrimonio', 'extratoBancario')
     or is_platform_admin() or is_unidade_financeiro(unidade_id)
   );
 

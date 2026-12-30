@@ -17,6 +17,7 @@ import { relatorioInconsistencias, SEVERIDADES } from "../lib/inconsistencias.js
 import { calcularEncargos } from "../lib/encargos.js";
 import { Card, Badge, Btn, PageHead, Modal, Field, Empty, FileInput } from "../components/ui.jsx";
 import BarraCobranca from "../components/BarraCobranca.jsx";
+import ConciliacaoExtrato from "../components/ConciliacaoExtrato.jsx";
 import { C, serif, sans, fmt, fmtShort, inp } from "../lib/theme.js";
 import { useStore, SECOES, COBRANCA_TEMPLATE_DEFAULT, MODO_REAL } from "../lib/store.jsx";
 import {
@@ -250,7 +251,7 @@ export default function Financeiro({ finTab, setFinTab, go }) {
         {tab === "faturamento" && <Faturamento clientes={clientesUnidade} lancamentos={lancamentos} store={store} activeUnit={activeUnit} />}
         {tab === "central" && <CentralCobrancas clientes={clientesUnidade} lancamentos={lancamentos} store={store} activeUnit={activeUnit} />}
         {tab === "provisao" && <Provisao store={store} activeUnit={activeUnit} lancamentos={lancamentos} categorias={categorias} unidadeNome={unidadeAtiva?.nome} onNovaDespesa={() => setContaPRModal({ tipo: "saida" })} />}
-        {tab === "conciliacao" && <ConciliacaoBancaria contas={contas} lancamentos={lancamentos} updateLancamento={store.updateLancamento} onAbrir={setDetalheLanc} />}
+        {tab === "conciliacao" && <ConciliacaoHub store={store} contas={contas} lancamentos={lancamentos} onAbrir={setDetalheLanc} />}
         {tab === "bancos" && <Bancos contas={contas} lancamentos={lancamentos} saldoTotal={saldoTotal} onNovo={() => setContaModal({})} onEditar={(c) => setContaModal(c)} onExcluir={(c) => store.removeConta(c.id)} />}
         {tab === "categorias" && <Categorias categorias={categorias} lancamentos={lancamentos} store={store} />}
         {tab === "anexos" && <Anexos lancamentos={lancamentos} contas={contas} onAbrir={setDetalheLanc} />}
@@ -2000,6 +2001,26 @@ function CategoriaForm({ onSave }) {
 // Cada movimento ganha um ✓ "conferido no extrato" (campo aditivo no doc, grava
 // via updateLancamento). No topo: saldo do sistema × saldo do extrato informado
 // × diferença. Sem feed automático — os lançamentos são manuais.
+// Conciliação bancária: extrato importado (OFX/CSV) com sugestões, ou a conferência manual de sempre.
+function ConciliacaoHub({ store, contas, lancamentos, onAbrir }) {
+  const [modo, setModo] = useState("extrato");
+  return (
+    <>
+      <div style={{ marginBottom: 12 }}>
+        <div style={{ fontFamily: serif, fontSize: 20 }}>Conciliação Bancária</div>
+        <div style={{ display: "inline-flex", background: C.cream, borderRadius: 9, padding: 3, gap: 2, marginTop: 8 }}>
+          {[["extrato", "Extrato Importado"], ["manual", "Conferência Manual"]].map(([v, lb]) => (
+            <button key={v} onClick={() => setModo(v)} className="cw-btn" style={{ padding: "6px 14px", borderRadius: 7, fontSize: 12.5, fontWeight: 600, border: "none", background: modo === v ? C.white : "transparent", color: modo === v ? C.cafe : C.text3 }}>{lb}</button>
+          ))}
+        </div>
+      </div>
+      {modo === "extrato"
+        ? <ConciliacaoExtrato store={store} contas={contas} lancamentos={lancamentos} onAbrir={onAbrir} />
+        : <ConciliacaoBancaria contas={contas} lancamentos={lancamentos} updateLancamento={store.updateLancamento} onAbrir={onAbrir} />}
+    </>
+  );
+}
+
 function ConciliacaoBancaria({ contas = [], lancamentos = [], updateLancamento, onAbrir }) {
   const [contaSel, setContaSel] = useState(contas[0]?.id || "");
   const [periodo, setPeriodo] = useState(() => `${ANO_ATUAL}-${String(MES_ATUAL + 1).padStart(2, "0")}`);
@@ -2048,7 +2069,6 @@ function ConciliacaoBancaria({ contas = [], lancamentos = [], updateLancamento, 
   return (
     <>
       <div style={{ marginBottom: 16 }}>
-        <div style={{ fontFamily: serif, fontSize: 20 }}>Conciliação bancária</div>
         <div style={{ fontSize: 12.5, color: C.text3, maxWidth: 680 }}>Confira, mês a mês, os movimentos lançados contra o extrato real do banco. Marque cada um no ✓ ao encontrá-lo no extrato; informe o saldo do extrato para ver a diferença. Os valores seguem a data do pagamento (regime de caixa).</div>
       </div>
 
