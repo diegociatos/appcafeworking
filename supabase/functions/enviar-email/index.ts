@@ -23,6 +23,7 @@ import { ehEquipe } from "../_shared/assinaturas.ts";
 import { getNotifProvider, NotifyError, preferenciaPermite, renderTemplate, enviarCopiasFinanceiras, type Canal, type Evento } from "../_shared/notify/index.ts";
 import { emailValido } from "../_shared/venda.ts";
 import { anexosFinanceiros } from "../_shared/notify/anexosFinanceiros.ts";
+import { decidirReprocesso } from "../_shared/notify/reprocesso.ts";
 
 /** Avisos ao cliente que a equipe pode disparar pelo app. */
 const EVENTOS_EQUIPE: Evento[] = [
@@ -54,7 +55,22 @@ Deno.serve(async (req) => {
       if (!backend && !(EVENTOS_EQUIPE.includes(data.evento) && await ehEquipe(req, data.unidade_id))) {
         return json({ error: "Sem permissão para enviar este aviso." }, 403, req);
       }
-      row = data;
+      // Reenvio sem duplicar: o que já foi enviado não sai de novo e a falha é reservada
+      // (erro → fila) numa única atualização, para dois cliques não mandarem dois e-mails.
+      const decisao = decidirReprocesso(data.status);
+      if (decisao.acao === "recusar") {
+        return json({ notificacao: data, enviado: false, jaProcessado: true, motivo: decisao.motivo }, 409, req);
+      }
+      if (decisao.acao === "reservar") {
+        const { data: reservada } = await admin.from("notificacoes")
+          .update({ status: "fila" }).eq("id", data.id).eq("status", "erro").select("*").maybeSingle();
+        if (!reservada) {
+          return json({ notificacao: data, enviado: false, jaProcessado: true, motivo: "Outro envio deste aviso já está em andamento." }, 409, req);
+        }
+        row = reservada;
+      } else {
+        row = data;
+      }
     } else {
       if (!body.unidade_id || !body.evento || !body.email) {
         return json({ error: "Campos obrigatórios: unidade_id, evento, email" }, 400, req);

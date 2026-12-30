@@ -92,7 +92,7 @@ export const FIN_GRUPOS = [
     { id: "inadimplencia", label: "Inadimplência", icon: AlertTriangle },
     { id: "central", label: "Central de Cobranças", icon: Phone },
     { id: "contratos", label: "Contratos", icon: FileSignature },
-    { id: "confirmacoes", label: "Confirmações de e-mail", icon: Mail },
+    { id: "confirmacoes", label: "Central de comunicações", icon: Mail },
   ] },
   { titulo: "Relatórios", itens: [
     { id: "controladoria", label: "Controladoria", icon: BarChart3 },
@@ -219,7 +219,7 @@ export default function Financeiro({ finTab, setFinTab, go }) {
         {tab === "transferencias" && <Transferencias contas={contas} lancamentos={lancamentos} store={store} activeUnit={activeUnit} />}
         {tab === "fornecedores" && <Fornecedores store={store} activeUnit={activeUnit} lancamentos={lancamentos} />}
         {tab === "contratos" && <Contratos store={store} activeUnit={activeUnit} clientesUnidade={clientesUnidade} />}
-        {tab === "confirmacoes" && <ConfirmacoesEmail unidadeId={activeUnit} />}
+        {tab === "confirmacoes" && <ConfirmacoesEmail unidadeId={activeUnit} boletos={store.boletosDe(activeUnit)} />}
         {tab === "extrato" && (
           <div style={{ display: "inline-flex", background: C.cream, borderRadius: 10, padding: 3, gap: 2, marginBottom: 14 }}>
             {[["realizado", "Realizado"], ["projetado", "Projetado"]].map(([v, lb]) => (
