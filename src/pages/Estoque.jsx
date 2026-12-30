@@ -32,6 +32,7 @@ export default function Estoque() {
   const { activeUnit, unidadeAtiva } = store;
   const todos = store.estoqueDe(activeUnit);
   const baixos = store.estoqueBaixoDe(activeUnit);
+  const negativos = store.estoqueNegativoDe(activeUnit);
   const [filtro, setFiltro] = useState("todos");
   const [busca, setBusca] = useState("");
   const [modal, setModal] = useState(null);
@@ -101,6 +102,13 @@ export default function Estoque() {
           );
         })}
       </div>
+
+      {negativos.length > 0 && (
+        <div role="alert" style={{ display: "flex", gap: 9, alignItems: "flex-start", background: C.redPale, border: `1px solid ${C.red}40`, borderRadius: 12, padding: "10px 14px", marginBottom: 14, fontSize: 12.5, color: C.text2 }}>
+          <AlertTriangle size={16} color={C.red} style={{ flexShrink: 0, marginTop: 1 }} />
+          <span><b>Estoque negativo em {negativos.length} {negativos.length > 1 ? "itens" : "item"}</b> ({negativos.slice(0, 5).map((e) => `${e.nome}: ${e.quantidade} ${e.unidade}`).join("; ")}{negativos.length > 5 ? "…" : ""}). A venda não é bloqueada, mas o cadastro está atrasado: registre a compra que faltou ou ajuste a contagem.</span>
+        </div>
+      )}
 
       {baixos.length > 0 && (() => {
         const { linhas, totalEstimado } = listaReposicao(baixos);
