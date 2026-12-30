@@ -766,7 +766,8 @@ export function StoreProvider({ children }) {
       : l)));
   const desconciliarPrevisto = (previstoId) => setLancamentos((ls) => ls.map((l) =>
     (l.id === previstoId && l.status === "conciliado"
-      ? { ...l, status: "previsto", conciliadoCom: undefined, conciliadoEm: undefined }
+      ? { ...l, status: "previsto", conciliadoCom: undefined, conciliadoEm: undefined,
+          historico: [...(l.historico || []), { quem: meuPerfil?.nome || "—", perfil: perfilRef.current, quando: new Date().toISOString(), acao: "conciliação desfeita", de: "conciliado", para: "previsto" }].slice(-50) }
       : l)));
   // Remove em lote os lançamentos que vieram de IMPORTAÇÃO (origem: "importacao")
   // de uma conta. Nunca toca nos digitados à mão. Retorna quantos foram removidos.
@@ -946,7 +947,8 @@ export function StoreProvider({ children }) {
     if (nfseApi.configured) upsertConfigFiscal({ unidadeId, ...patch }).catch(() => {});
   };
   const notasFiscaisDe = (unidadeId) => notasFiscais.filter((n) => n.unidadeId === unidadeId);
-  const cobrancasDe = (unidadeId) => cobrancas.filter((c) => c.unidadeId === unidadeId);
+  // Cobranca marcada como teste (QA) fica fora de toda soma e da inadimplencia.
+  const cobrancasDe = (unidadeId) => cobrancas.filter((c) => c.unidadeId === unidadeId && !c.teste);
 
   const _mapApiNota = (n) => ({
     id: n.id, unidadeId: n.unidade_id, numero: n.numero,

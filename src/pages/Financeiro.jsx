@@ -12,6 +12,8 @@ import FluxoProjetado from "./financeiro/FluxoProjetado.jsx";
 import ContasPR, { BaixaModal } from "./financeiro/ContasPR.jsx";
 import { ehTransferencia, semTransferencias } from "../lib/transferencias.js";
 import { movimentoDoPeriodo, inadimplencia } from "../lib/indicadores.js";
+import { sugerirConciliacoes } from "../lib/conciliacao.js";
+import { relatorioInconsistencias, SEVERIDADES } from "../lib/inconsistencias.js";
 import { calcularEncargos } from "../lib/encargos.js";
 import { Card, Badge, Btn, PageHead, Modal, Field, Empty, FileInput } from "../components/ui.jsx";
 import { C, serif, sans, fmt, fmtShort, inp } from "../lib/theme.js";
@@ -84,6 +86,7 @@ export const FIN_GRUPOS = [
     { id: "extrato", label: "Fluxo de Caixa", icon: Wallet },
     { id: "transferencias", label: "Transferências", icon: ArrowLeftRight },
     { id: "conciliacao", label: "Conciliação bancária", icon: ListChecks },
+    { id: "inconsistencias", label: "Inconsistências", icon: AlertTriangle },
     { id: "receber", label: "Contas a Receber", icon: ArrowUpRight },
     { id: "pagar", label: "Contas a Pagar", icon: ArrowDownRight },
     { id: "inadimplencia", label: "Inadimplência", icon: AlertTriangle },
@@ -195,6 +198,7 @@ export default function Financeiro({ finTab, setFinTab, go }) {
       {/* Conteúdo (seções navegadas pelo sidebar principal) */}
       <div style={{ minWidth: 0 }}>
         {tab === "visao" && <VisaoGeral lancamentos={lancamentos} contas={contas} onAbrir={setDetalheLanc} />}
+        {tab === "inconsistencias" && <Inconsistencias lancamentos={lancamentos} cobrancas={store.cobrancasDe(activeUnit)} boletos={store.boletosDe(activeUnit)} store={store} clientesUnidade={clientesUnidade} irPara={setFinTab} />}
         {tab === "pendencias" && <Pendencias lancamentos={lancamentos} store={store} activeUnit={activeUnit} clientesUnidade={clientesUnidade} irPara={setFinTab} />}
         {(tab === "receber" || tab === "pagar") && (
           <ContasPR
@@ -2208,6 +2212,78 @@ function Pendencias({ lancamentos = [], store, activeUnit, clientesUnidade = [],
   );
 }
 
+// ===== INCONSISTÊNCIAS FINANCEIRAS ========================================
+// Relatório de leitura: o que está estranho nos dados, com a tela onde se
+// resolve. Não corrige nada sozinho. A única ação aqui é MARCAR COMO TESTE um
+// lançamento (a marca não apaga nem esconde o registro; só o tira dos indicadores).
+function Inconsistencias({ lancamentos = [], cobrancas = [], boletos = [], store, clientesUnidade = [], irPara }) {
+  const [aberto, setAberto] = useState(null);
+  const nomeCliente = (l) => l.clienteNome || clientesUnidade.find((c) => c.id === l.clienteId)?.nome || "";
+  const rel = relatorioInconsistencias({ lancamentos, cobrancas, boletos, nomeCliente });
+  const cor = { alta: C.red, media: C.amber, info: C.blue };
+  const marcarTeste = (it) => {
+    if (window.confirm(`Marcar "${it.nome}" (${fmt(it.valor)}) como registro de TESTE?\n\nEle sai dos indicadores, da inadimplência e das projeções. Nada é apagado e dá para desfazer.`)) {
+      store.updateLancamento(it.id, { teste: true });
+    }
+  };
+  return (
+    <>
+      <div style={{ marginBottom: 16 }}>
+        <div style={{ fontFamily: serif, fontSize: 20 }}>Inconsistências financeiras</div>
+        <div style={{ fontSize: 12.5, color: C.text3, maxWidth: 700 }}>
+          Relatório de conferência: o que está fora do padrão nos lançamentos e nas cobranças. Nada é corrigido automaticamente; cada bloco leva à tela onde se resolve. Itens "para conferir" podem estar corretos.
+        </div>
+      </div>
+      {rel.grupos.length === 0 ? (
+        <Card><Empty icon={CheckCircle2} title="Nenhuma inconsistência encontrada" sub="Os lançamentos e as cobranças desta unidade passaram em todas as conferências." /></Card>
+      ) : (
+        <>
+          <div style={{ fontSize: 12.5, color: C.text3, marginBottom: 12 }}>{rel.totalItens} item(ns) em {rel.grupos.length} conferência(s).</div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(340px,1fr))", gap: 14 }}>
+            {rel.grupos.map((g) => {
+              const expandido = aberto === g.id;
+              const itens = expandido ? g.itens : g.itens.slice(0, 4);
+              return (
+                <Card key={g.id} style={{ padding: 0, overflow: "hidden", borderLeft: `4px solid ${cor[g.severidade]}` }}>
+                  <div style={{ padding: "12px 16px", borderBottom: `1px solid ${C.border2}` }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <div style={{ flex: 1, fontWeight: 700, fontSize: 14 }}>{g.titulo}</div>
+                      <Badge color={cor[g.severidade]}>{SEVERIDADES[g.severidade]}</Badge>
+                      <span style={{ fontFamily: serif, fontSize: 20, color: cor[g.severidade] }}>{g.itens.length}</span>
+                    </div>
+                    <div style={{ fontSize: 11.5, color: C.text3, marginTop: 4 }}>{g.explica}</div>
+                    {g.total > 0 && <div style={{ fontSize: 11.5, color: C.text4, marginTop: 2 }}>Soma: {fmt(g.total)}</div>}
+                  </div>
+                  <div style={{ padding: "6px 16px", maxHeight: expandido ? 320 : "none", overflowY: "auto" }}>
+                    {itens.map((it, i) => (
+                      <div key={`${it.id}-${i}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "6px 0", borderTop: i === 0 ? "none" : `1px solid ${C.border2}`, fontSize: 12.5 }}>
+                        <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: expandido ? "normal" : "nowrap", color: C.text2 }}>{it.nome}{it.info ? ` · ${it.info}` : ""}</span>
+                        <span style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+                          <span style={{ fontWeight: 600, color: C.text }}>{fmt(it.valor)}</span>
+                          {it.marcavel === "lancamento" && <button onClick={() => marcarTeste(it)} className="cw-btn" style={{ fontSize: 11, fontWeight: 600, color: C.teal, border: `1px solid ${C.teal}55`, borderRadius: 7, padding: "2px 8px" }}>Marcar como teste</button>}
+                          {it.marcavel === "cobranca" && <span title="Cobranças do Asaas só podem ser marcadas depois que o banco receber a coluna de teste (aguarda aprovação)." style={{ fontSize: 10.5, color: C.text4 }}>aguarda liberação</span>}
+                        </span>
+                      </div>
+                    ))}
+                    {g.itens.length > 4 && (
+                      <button onClick={() => setAberto(expandido ? null : g.id)} className="cw-btn" style={{ fontSize: 12, color: C.teal, padding: "6px 0" }}>{expandido ? "Mostrar menos" : `Ver todos os ${g.itens.length}`}</button>
+                    )}
+                  </div>
+                  {irPara && g.tab && (
+                    <div style={{ padding: "8px 16px 12px" }}>
+                      <Btn variant="soft" style={{ width: "100%", justifyContent: "center", fontSize: 12.5 }} onClick={() => irPara(g.tab)}>{g.acao} →</Btn>
+                    </div>
+                  )}
+                </Card>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
 // ===== CONTROLADORIA ======================================================
 // Painel gerencial da unidade: saldo (total e conciliado), projeção de caixa
 // (7/30 dias), aging de recebíveis e contratado × faturado × recebido do mês.
@@ -2969,22 +3045,20 @@ function Inadimplencia({ clientes = [], lancamentos = [], contas = [], categoria
     .sort((a, b) => b.dias - a.dias);
   const inconsistentes = _resumoRec.itens.filter((x) => x.classe === "inconsistente").map((x) => x.l);
 
-  // Conciliação sugerida (Fase B): recebíveis PREVISTOS que têm um PAGO de mesmo
-  // cliente e valor — candidatos a já terem sido pagos (sem baixa). Sugestão para
-  // revisão humana; nada é conciliado automaticamente.
-  const pagosPorChave = new Map();
-  for (const l of lancamentos) {
-    if (l.tipo === "entrada" && l.status === "pago" && l.clienteId) {
-      const k = `${l.clienteId}|${Number(l.valor)}`;
-      if (!pagosPorChave.has(k)) pagosPorChave.set(k, l);
+  // Conciliação sugerida: só com mais de um sinal (cliente + valor + competência/contrato/boleto
+  // + data perto do vencimento) e com o pagamento ainda livre. Mostra o porquê de cada par.
+  // Sempre confirmação humana; nada é conciliado automaticamente (src/lib/conciliacao.js).
+  const conciliaveis = sugerirConciliacoes(lancamentos);
+  const jaConciliados = lancamentos.filter((l) => l.status === "conciliado" && l.tipo === "entrada");
+  const conciliar = (s) => {
+    const aviso = s.avisos.length ? `\n\nATENÇÃO: ${s.avisos.join("; ")}.` : "";
+    if (window.confirm(`Conciliar: marcar este título como já satisfeito pelo pagamento encontrado?\n\nMotivos: ${s.motivos.join(", ")}.${aviso}\n\nO título sai de "a receber"/inadimplência e aponta o pagamento. Não cria lançamento novo e é reversível.`)) {
+      store.conciliarPrevisto(s.previsto.id, s.pago.id);
     }
-  }
-  const conciliaveis = lancamentos
-    .filter((l) => l.tipo === "entrada" && l.status === "previsto" && l.clienteId && pagosPorChave.has(`${l.clienteId}|${Number(l.valor)}`))
-    .map((l) => ({ previsto: l, pago: pagosPorChave.get(`${l.clienteId}|${Number(l.valor)}`) }));
-  const conciliar = (previstoId, pagoId) => {
-    if (window.confirm("Conciliar: marcar este previsto como já satisfeito pelo pagamento encontrado?\n\nO título sai de \"a receber\"/inadimplência e aponta o pagamento. Não cria lançamento novo e é reversível.")) {
-      store.conciliarPrevisto(previstoId, pagoId);
+  };
+  const desfazerConciliacao = (l) => {
+    if (window.confirm(`Desfazer a conciliação de "${l.descricao || "título"}"?\n\nO título volta a "a receber" e passa a contar na inadimplência se estiver vencido. Fica registrado no histórico.`)) {
+      store.desconciliarPrevisto(l.id);
     }
   };
 
@@ -3161,34 +3235,55 @@ function Inadimplencia({ clientes = [], lancamentos = [], contas = [], categoria
         <Card style={{ marginBottom: 18, borderLeft: `4px solid ${C.teal}` }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
             <RefreshCw size={16} color={C.teal} />
-            <div style={{ fontFamily: serif, fontSize: 17 }}>Conciliação sugerida — {conciliaveis.length} previsto(s) com pagamento de mesmo cliente e valor</div>
+            <div style={{ fontFamily: serif, fontSize: 17 }}>Conciliação sugerida — {conciliaveis.length} título(s) com pagamento provável</div>
           </div>
           <div style={{ fontSize: 12.5, color: C.text3, marginBottom: 10 }}>
-            Podem já ter sido pagos sem dar baixa. Confira caso a caso: ao conciliar, o previsto é marcado como satisfeito pelo pagamento (sai de “a receber”, não cria lançamento, reversível). Nada é conciliado automaticamente.
+            Só aparecem pares com mais de um sinal: mesmo cliente e valor, mais a competência, o contrato ou o boleto, e o pagamento perto do vencimento. Parcelas mensais de mesmo valor não se confundem. Confira caso a caso: ao conciliar, o título é marcado como satisfeito pelo pagamento (sai de “a receber”, não cria lançamento, reversível). Nada é conciliado automaticamente.
           </div>
           <div style={{ overflowX: "auto" }}>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
               <thead><tr style={{ textAlign: "left", color: C.text3, fontSize: 11 }}>
                 <th style={{ padding: "6px 8px" }}>CLIENTE</th><th style={{ padding: "6px 8px" }}>PREVISTO</th>
-                <th style={{ padding: "6px 8px" }}>PAGO EM</th><th style={{ padding: "6px 8px", textAlign: "right" }}>VALOR</th>
+                <th style={{ padding: "6px 8px" }}>PAGO EM</th><th style={{ padding: "6px 8px" }}>CONFIANÇA</th><th style={{ padding: "6px 8px", textAlign: "right" }}>VALOR</th>
                 <th style={{ padding: "6px 8px" }}></th>
               </tr></thead>
               <tbody>
-                {conciliaveis.slice(0, 50).map(({ previsto, pago }) => (
-                  <tr key={previsto.id} style={{ borderTop: `1px solid ${C.border2}` }}>
+                {conciliaveis.slice(0, 50).map((s) => { const { previsto, pago } = s; return (
+                  <tr key={`${previsto.id}|${pago.id}`} style={{ borderTop: `1px solid ${C.border2}` }}>
                     <td style={{ padding: "6px 8px" }}>{nomeCli(previsto)}</td>
                     <td style={{ padding: "6px 8px", color: C.text3 }}>{previsto.descricao || "—"} · {MESES[previsto.mes] || "?"}/{anoDoLancamento(previsto)}</td>
                     <td style={{ padding: "6px 8px", color: C.text3 }}>{pago.dataPagamento || pago.data || "—"}</td>
+                    <td style={{ padding: "6px 8px", fontSize: 11.5 }}>
+                      <div style={{ fontWeight: 700, color: s.nivel === "alta" ? C.green : C.amber }}>{s.nivel === "alta" ? "Alta" : "Média"} · {s.score}</div>
+                      <div style={{ color: C.text3 }}>{s.motivos.join(" · ")}</div>
+                      {s.avisos.map((a) => <div key={a} style={{ color: C.amber }}>⚠ {a}</div>)}
+                    </td>
                     <td style={{ padding: "6px 8px", textAlign: "right", fontWeight: 600 }}>{fmt(previsto.valor)}</td>
                     <td style={{ padding: "6px 8px" }}>
-                      <button onClick={() => conciliar(previsto.id, pago.id)} className="cw-btn" style={{ fontSize: 12, fontWeight: 600, color: C.teal, border: `1px solid ${C.teal}55`, borderRadius: 8, padding: "4px 10px" }}>Conciliar</button>
+                      <button onClick={() => conciliar(s)} className="cw-btn" style={{ fontSize: 12, fontWeight: 600, color: C.teal, border: `1px solid ${C.teal}55`, borderRadius: 8, padding: "4px 10px" }}>Conciliar</button>
                     </td>
                   </tr>
-                ))}
+                ); })}
               </tbody>
             </table>
             {conciliaveis.length > 50 && <div style={{ fontSize: 12, color: C.text4, marginTop: 6 }}>+ {conciliaveis.length - 50} outros.</div>}
           </div>
+        </Card>
+      )}
+
+      {jaConciliados.length > 0 && (
+        <Card style={{ marginBottom: 18 }}>
+          <div style={{ fontFamily: serif, fontSize: 16, marginBottom: 4 }}>Já conciliados — {jaConciliados.length}</div>
+          <div style={{ fontSize: 12.5, color: C.text3, marginBottom: 8 }}>Títulos marcados como satisfeitos por outro pagamento. Desfazer devolve o título a “a receber” e fica no histórico.</div>
+          {jaConciliados.slice(0, 20).map((l) => (
+            <div key={l.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "6px 0", borderTop: `1px solid ${C.border2}`, fontSize: 12.5 }}>
+              <span style={{ minWidth: 0, color: C.text2 }}>{nomeCli(l)} · {l.descricao || "—"} · {MESES[l.mes] || "?"}/{anoDoLancamento(l)}{l.conciliadoEm ? ` · conciliado em ${new Date(l.conciliadoEm).toLocaleDateString("pt-BR")}` : ""}</span>
+              <span style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+                <span style={{ fontWeight: 600 }}>{fmt(l.valor)}</span>
+                <button onClick={() => desfazerConciliacao(l)} className="cw-btn" style={{ fontSize: 11.5, fontWeight: 600, color: C.amber, border: `1px solid ${C.amber}66`, borderRadius: 7, padding: "2px 8px" }}>Desfazer</button>
+              </span>
+            </div>
+          ))}
         </Card>
       )}
 
