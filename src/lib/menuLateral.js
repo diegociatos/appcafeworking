@@ -1,81 +1,93 @@
 // ============================================================================
 // Menu lateral da equipe — regras puras.
 //
-// Recebe os grupos do menu JÁ filtrados por permissão e as seções do Financeiro
-// (FIN_GRUPOS). Quem tem o Financeiro vê as seções dele à vista, agrupadas em
-// Recebimentos, Pagamentos, Notas Fiscais, Conferência e Cadastros; quem não tem
-// vê o menu de sempre. Nada aqui concede acesso: só reorganiza o que já veio.
+// Recebe os grupos antigos do menu (já filtrados por permissão) e as seções do
+// Financeiro (FIN_GRUPOS) e devolve a navegação nos 9 grupos da reestruturação:
+// Painel Executivo, Clientes e Contratos, Comercial, Operação, Financeiro,
+// Cafeteria, Administrativo, Configurações (mais "Visualização" para a prévia
+// do portal do cliente).
+//
+// Só navegação: nada aqui concede acesso. Tela que o perfil não pode ver não
+// chega até aqui; tela que ainda não existe (metas, permissões, fechamento de
+// caixa) simplesmente não aparece. Tela que existe e não está no mapa cai em
+// Administrativo (página) ou no fim do Financeiro (aba), em vez de sumir.
+// Os ids de tela e de aba continuam os mesmos: links e atalhos antigos valem.
 // ============================================================================
 
 const tab = (id) => ({ finTab: id });
 const pag = (id) => ({ page: id });
 
-const GRUPOS_FIN = [
-  { id: "principal", label: "", ordem: ["visao", "dre", "extrato", "transferencias", "controladoria", "provisao", "pendencias"].map(tab) },
-  { id: "recebimentos", label: "Recebimentos", ordem: [
-    tab("faturamento"), tab("receber"), tab("contratos"), tab("central"), tab("inadimplencia"),
-    pag("boletos"), pag("cobrancas"), pag("clientes"),
+export const GRUPOS_MENU = [
+  { id: "principal", label: "", ordem: [pag("painel_parceiro"), pag("dash"), tab("pendencias")] },
+  { id: "clientes", label: "Clientes e Contratos", ordem: [pag("clientes"), tab("contratos"), pag("assinaturas"), pag("conversas_unidade")] },
+  { id: "comercial", label: "Comercial", ordem: [pag("crm"), pag("planos"), pag("aberturas")] },
+  { id: "operacao", label: "Operação", ordem: [pag("salas"), pag("reservas"), pag("corresp"), pag("impressoes"), pag("eventos")] },
+  { id: "financeiro", label: "Financeiro", ordem: [
+    pag("controladoria_grupo"), tab("visao"), tab("controladoria"), tab("receber"), tab("faturamento"), pag("notafiscal"),
+    tab("inadimplencia"), tab("central"), pag("boletos"), pag("cobrancas"), tab("online"),
+    tab("pagar"), tab("extrato"), tab("transferencias"), tab("conciliacao"), tab("inconsistencias"),
+    tab("dre"), tab("provisao"), tab("recebimentos"), tab("repasses"),
   ] },
-  { id: "pagamentos", label: "Pagamentos", ordem: [tab("pagar"), tab("fornecedores")] },
-  { id: "notas", label: "Notas Fiscais", ordem: [pag("notafiscal")] },
-  { id: "conferencia", label: "Conferência", ordem: ["conciliacao", "inconsistencias", "recebimentos", "online", "confirmacoes", "repasses"].map(tab) },
-  { id: "cadastros", label: "Cadastros", ordem: ["bancos", "categorias", "anexos", "lixeira"].map(tab) },
+  { id: "cafeteria", label: "Cafeteria", ordem: [pag("pdv"), pag("kds"), pag("catalogo"), pag("estoque")] },
+  { id: "administrativo", label: "Administrativo", ordem: [
+    pag("franqueados"), pag("parceiros"), pag("tabela_nacional"), pag("minha_unidade_parceira"), pag("unidades"), pag("equipe"),
+    tab("fornecedores"), tab("bancos"), tab("categorias"), pag("patrimonio"), pag("auditoria"), tab("anexos"),
+  ] },
+  { id: "configuracoes", label: "Configurações", ordem: [tab("confirmacoes"), tab("lixeira")] },
+  { id: "preview", label: "Visualização", ordem: [pag("area")] },
 ];
 
-const SIGLAS = {
-  // telas
-  painel_parceiro: "PU", minha_unidade_parceira: "CU", conversas_unidade: "CV", dash: "DB", franqueados: "CO",
-  parceiros: "PA", crm: "LE", planos: "PS", tabela_nacional: "TN", assinaturas: "AC", aberturas: "AE",
-  unidades: "UN", equipe: "EQ", auditoria: "AU", patrimonio: "PT", salas: "SA", reservas: "RE", corresp: "CR",
-  impressoes: "IM", pdv: "PD", kds: "KD", catalogo: "PC", estoque: "ES", eventos: "EV", clientes: "CL",
-  controladoria_grupo: "CG", financeiro: "FI", boletos: "BO", cobrancas: "CP", notafiscal: "NF", area: "AR",
-  // seções do Financeiro
-  visao: "VG", faturamento: "FT", pendencias: "PE", extrato: "FC", conciliacao: "CB", receber: "VD", pagar: "PG",
-  inadimplencia: "IN", central: "CC", contratos: "CT", confirmacoes: "EM", controladoria: "IC", dre: "DR",
-  provisao: "PV", recebimentos: "RC", online: "RO", repasses: "MR", bancos: "BC", categorias: "CA",
-  anexos: "AN", lixeira: "LX", transferencias: "TR", fornecedores: "FO", inconsistencias: "IX",
+// Nomes do menu novo (Cada Palavra Maiúscula; conectivos em minúsculo).
+const ROTULOS_PAGINA = {
+  dash: "Painel Executivo",
+  assinaturas: "Assinaturas do Site",
+};
+const ROTULOS_SECAO = {
+  pendencias: "Central de Pendências",
+  confirmacoes: "Notificações e Comunicações",
+  conciliacao: "Conciliação Bancária",
+  extrato: "Fluxo de Caixa",
+  central: "Central de Cobranças",
 };
 
-const siglaDe = (id, label) => SIGLAS[id] || String(label || id).slice(0, 2).toUpperCase();
+const siglaDe = (label) => String(label || "").slice(0, 2).toUpperCase();
 
-const itemDePagina = (n) => ({ ...n, key: n.id, page: n.id, sigla: siglaDe(n.id, n.label) });
-const itemDeSecao = (s) => ({
-  key: `financeiro:${s.id}`, label: s.label, page: "financeiro", finTab: s.id, sigla: siglaDe(s.id, s.label),
-});
+const itemDePagina = (n) => {
+  const label = ROTULOS_PAGINA[n.id] || n.label;
+  return { ...n, label, key: n.id, page: n.id, sigla: siglaDe(label) };
+};
+const itemDeSecao = (s) => {
+  const label = ROTULOS_SECAO[s.id] || s.label;
+  return { key: `financeiro:${s.id}`, label, page: "financeiro", finTab: s.id, icon: s.icon, sigla: siglaDe(label) };
+};
 
 export function montarMenuLateral(navGrupos, finItens, { ehParceira = false } = {}) {
   const paginas = navGrupos.flatMap((g) => g.itens);
-  if (!paginas.some((n) => n.id === "financeiro")) {
-    return navGrupos.map((g) => ({ ...g, itens: g.itens.map(itemDePagina) }));
-  }
-
-  const secoes = new Map(finItens.filter((s) => !s.soParceiro || ehParceira).map((s) => [s.id, s]));
   const porId = new Map(paginas.map((n) => [n.id, n]));
-  const usadas = new Set(["financeiro"]);
+  const temFinanceiro = porId.has("financeiro");
+  const secoes = new Map(temFinanceiro ? finItens.filter((s) => !s.soParceiro || ehParceira).map((s) => [s.id, s]) : []);
+  const colocadas = new Set(["financeiro"]); // a tela "Financeiro" vira as seções dele
 
-  const financeiros = GRUPOS_FIN.map((g) => {
+  const grupos = GRUPOS_MENU.map((g) => {
     const itens = [];
     for (const ref of g.ordem) {
       if (ref.finTab && secoes.has(ref.finTab)) {
         itens.push(itemDeSecao(secoes.get(ref.finTab)));
         secoes.delete(ref.finTab);
-      } else if (ref.page && porId.has(ref.page)) {
+      } else if (ref.page && porId.has(ref.page) && !colocadas.has(ref.page)) {
         itens.push(itemDePagina(porId.get(ref.page)));
-        usadas.add(ref.page);
+        colocadas.add(ref.page);
       }
     }
     return { id: g.id, label: g.label, itens };
   });
-  // seção criada depois e ainda fora do mapa: aparece em Conferência em vez de sumir
-  financeiros.find((g) => g.id === "conferencia").itens.push(...[...secoes.values()].map(itemDeSecao));
 
-  const demais = navGrupos.map((g) => ({
-    id: g.id, label: g.label, itens: g.itens.filter((n) => !usadas.has(n.id)).map(itemDePagina),
-  }));
-  const principal = financeiros[0];
-  principal.itens = [...(demais.find((g) => g.id === "principal")?.itens || []), ...principal.itens];
+  // O que existe e ficou fora do mapa não some.
+  const grupo = (id) => grupos.find((g) => g.id === id);
+  grupo("financeiro").itens.push(...[...secoes.values()].map(itemDeSecao));
+  grupo("administrativo").itens.push(...paginas.filter((n) => !colocadas.has(n.id)).map(itemDePagina));
 
-  return [...financeiros, ...demais.filter((g) => g.id !== "principal")].filter((g) => g.itens.length);
+  return grupos.filter((g) => g.itens.length);
 }
 
 export function itemAtivo(item, pageId, finTab) {
