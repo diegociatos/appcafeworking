@@ -33,6 +33,10 @@ export function ehReservaPendente(l) {
   return l?.origem === "reserva" && l?.status === "previsto";
 }
 
+/** Registro de TESTE (QA) marcado como tal: nao entra em indicador, inadimplencia nem cobranca.
+ *  A marca nao apaga nem esconde o registro; so o isola da producao. */
+export const ehTeste = (x) => x?.teste === true;
+
 /** Chave inteira ordenável de uma data só-dia (ano*10000 + mes1a12*100 + dia). */
 export function chaveDia(ano, mes0, dia) {
   return ano * 10000 + (mes0 + 1) * 100 + dia;
@@ -206,7 +210,7 @@ export function vencimentosAte(lancamentos = [], hoje = hojeSP(), dias = 7) {
   const limite = chaveDia(d.getFullYear(), d.getMonth(), d.getDate());
   const r = { receber: 0, pagar: 0, saldo: 0, itens: [] };
   for (const l of lancamentos) {
-    if (l?.status !== "previsto" || ehReservaPendente(l)) continue;
+    if (l?.status !== "previsto" || ehReservaPendente(l) || ehTeste(l)) continue;
     const v = vencimentoReal(l);
     if (!v || v.chave < hoje.chave || v.chave > limite) continue;
     const val = saldoResidual(l);
@@ -233,6 +237,7 @@ export function resumoRecebiveis(lancamentos = [], hoje = hojeSP()) {
   for (const l of lancamentos) {
     if (l?.tipo !== "entrada" || l?.status !== "previsto") continue;
     if (ehReservaPendente(l)) continue; // reserva não paga não é recebível vencido
+    if (ehTeste(l)) continue; // registro de teste não é dívida
     const saldo = saldoResidual(l);
     if (saldo <= 0) continue;
     const c = classificarRecebivel(l, hoje);

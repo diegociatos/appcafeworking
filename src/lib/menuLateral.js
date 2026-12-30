@@ -18,7 +18,7 @@ const GRUPOS_FIN = [
   ] },
   { id: "pagamentos", label: "Pagamentos", ordem: [tab("pagar"), tab("fornecedores")] },
   { id: "notas", label: "Notas Fiscais", ordem: [pag("notafiscal")] },
-  { id: "conferencia", label: "Conferência", ordem: ["conciliacao", "recebimentos", "online", "confirmacoes", "repasses"].map(tab) },
+  { id: "conferencia", label: "Conferência", ordem: ["conciliacao", "inconsistencias", "recebimentos", "online", "confirmacoes", "repasses"].map(tab) },
   { id: "cadastros", label: "Cadastros", ordem: ["bancos", "categorias", "anexos", "lixeira"].map(tab) },
 ];
 
@@ -33,7 +33,7 @@ const SIGLAS = {
   visao: "VG", faturamento: "FT", pendencias: "PE", extrato: "FC", conciliacao: "CB", receber: "VD", pagar: "PG",
   inadimplencia: "IN", central: "CC", contratos: "CT", confirmacoes: "EM", controladoria: "IC", dre: "DR",
   provisao: "PV", recebimentos: "RC", online: "RO", repasses: "MR", bancos: "BC", categorias: "CA",
-  anexos: "AN", lixeira: "LX", transferencias: "TR", fornecedores: "FO",
+  anexos: "AN", lixeira: "LX", transferencias: "TR", fornecedores: "FO", inconsistencias: "IX",
 };
 
 const siglaDe = (id, label) => SIGLAS[id] || String(label || id).slice(0, 2).toUpperCase();

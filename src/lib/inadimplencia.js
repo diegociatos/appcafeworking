@@ -63,6 +63,7 @@ export function cobrancasComLancamento(lancamentos = []) {
 function recebivelAsaas(c, representadas, hoje) {
   if (representadas.has(String(c.id))) return null;
   if (c.reservaId) return null;
+  if (c.teste) return null; // cobrança de teste não é dívida
   const sit = situacaoCobranca(c, hoje);
   if (sit !== "vencido" && sit !== "aberto") return null;
   return sit;

@@ -9,7 +9,7 @@
 //
 // Puro e sem React: tudo recebe entrada e devolve saída (tests/indicadores.test.js).
 // ============================================================================
-import { ehNaoComercial, dataCaixa } from "./financeiro.js";
+import { ehNaoComercial, ehTeste, dataCaixa } from "./financeiro.js";
 import { ehTransferencia } from "./transferencias.js";
 import { noPeriodo } from "./dateUtils.js";
 
@@ -25,9 +25,9 @@ const soma = (itens) => arred2(itens.reduce((s, l) => s + (Number(l.valor) || 0)
  * Movimento operacional: fora transferência entre contas, aporte, aplicação,
  * resgate e dividendo. É o ÚNICO filtro de "isto é receita/despesa do negócio"
  * (antes havia dois, `semTransferencias` e `ehNaoComercial`, que davam resultados
- * diferentes para o mesmo mês).
+ * diferentes para o mesmo mês). Registro marcado como TESTE também fica fora.
  */
-export const ehOperacional = (l) => !ehNaoComercial(l) && !ehTransferencia(l);
+export const ehOperacional = (l) => !ehNaoComercial(l) && !ehTransferencia(l) && !ehTeste(l);
 
 const noMesPorCaixa = (l, ano, mes) => {
   const c = dataCaixa(l);
