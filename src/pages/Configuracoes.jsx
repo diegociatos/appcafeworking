@@ -370,7 +370,7 @@ function Notificacoes() {
     <div style={{ fontSize: 13, color: C.text3 }}>
       <b>Avisos da equipe</b> — quem do time é notificado, e por qual canal, a cada evento.
       A coluna <b>Push</b> controla os contadores que aparecem no menu do app (PDV, Reservas e Correspondências).
-      {MODO_REAL && <> Por enquanto a escolha não é gravada (vale até recarregar) e as colunas E-mail e WhatsApp ainda não mudam nenhum envio.</>}
+      {MODO_REAL && <> A escolha fica gravada para a unidade. As colunas E-mail e WhatsApp ainda não mudam nenhum envio: hoje só a coluna Push tem efeito (contadores do menu).</>}
     </div>
     <Card style={{ padding: 0, overflow: "hidden" }}>
       {/* cabeçalho de canais */}
@@ -407,11 +407,9 @@ function Notificacoes() {
 
       <div style={{ padding: "14px 20px", borderTop: `1px solid ${C.border2}`, display: "flex", alignItems: "center", gap: 12 }}>
         <Btn onClick={salvar} style={salvo ? { opacity: 0.85 } : {}}>
-          <Save size={16} /> {MODO_REAL
-            ? (salvo ? "Aplicado nesta sessão" : "Aplicar nesta sessão")
-            : (salvo ? "Preferências salvas" : "Salvar preferências")}
+          <Save size={16} /> {salvo ? "Preferências salvas" : "Salvar preferências"}
         </Btn>
-        {!salvo && <span style={{ fontSize: 12, color: C.amber }}>{MODO_REAL ? "Alterações não aplicadas" : "Alterações não salvas"}</span>}
+        {!salvo && <span style={{ fontSize: 12, color: C.amber }}>Alterações não salvas</span>}
       </div>
     </Card>
 

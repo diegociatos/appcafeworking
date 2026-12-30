@@ -256,6 +256,9 @@ export function StoreProvider({ children }) {
   // Preferências de notificação (canal × evento). {} = ainda nos padrões.
   const [notificacaoPrefs, setNotificacaoPrefs] = useState({});
   const updateNotificacaoPrefs = (prefs) => setNotificacaoPrefs(prefs);
+  // Antes só valia até recarregar (o botão dizia "Aplicado nesta sessão"). Agora grava como os demais
+  // docs globais da unidade e volta na próxima visita.
+  useEffect(() => { _gravarDocGlobal("notificacaoPrefs", { prefs: notificacaoPrefs }); }, [notificacaoPrefs, activeUnit]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Avisos por e-mail ao cliente. Em produção saem de verdade pela Edge Function
   // enviar-email (Resend), que confere se quem pede é da equipe da unidade,
@@ -1683,6 +1686,8 @@ export function StoreProvider({ children }) {
         if (coDoc?.itens?.length) setCrmOrigens(coDoc.itens);
         const cvDoc = pickDocGlobal("configVenda");
         if (cvDoc && Number.isFinite(Number(cvDoc.descontoAnualPct))) setConfigVenda({ descontoAnualPct: Number(cvDoc.descontoAnualPct) });
+        const npDoc = pickDocGlobal("notificacaoPrefs");
+        if (npDoc?.prefs && typeof npDoc.prefs === "object" && !Array.isArray(npDoc.prefs)) setNotificacaoPrefs(npDoc.prefs);
       }
       // creditLedger NÃO vem do app_state (migrado para a tabela relacional).
       // Backfill: as salas vivem no app_state; garante que existam também na
