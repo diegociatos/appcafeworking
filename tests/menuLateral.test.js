@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { montarMenuLateral, itemAtivo, GRUPOS_MENU } from "../src/lib/menuLateral.js";
 
 const FIN_IDS = [
-  "visao", "faturamento", "pendencias", "extrato", "transferencias", "conciliacao", "inconsistencias", "receber", "pagar",
+  "visao", "faturamento", "extrato", "transferencias", "conciliacao", "inconsistencias", "receber", "pagar",
   "inadimplencia", "central", "contratos", "confirmacoes", "controladoria", "dre", "provisao", "recebimentos", "online",
   "bancos", "fornecedores", "categorias", "anexos", "lixeira",
 ];
@@ -13,11 +13,11 @@ const p = (id, label = id) => ({ id, label });
 const nav = (ids) => [{ id: "x", label: "x", itens: ids.map((id) => p(id)) }];
 
 const MASTER = [
-  "painel_parceiro", "minha_unidade_parceira", "conversas_unidade", "dash", "equipe", "crm", "planos", "assinaturas", "aberturas",
+  "painel_parceiro", "minha_unidade_parceira", "conversas_unidade", "dash", "pendencias", "equipe", "crm", "planos", "assinaturas", "aberturas",
   "unidades", "salas", "patrimonio", "reservas", "corresp", "impressoes", "pdv", "kds", "catalogo", "estoque", "clientes",
   "financeiro", "controladoria_grupo", "boletos", "cobrancas", "notafiscal", "eventos", "auditoria",
 ];
-const RECEPCAO = ["painel_parceiro", "conversas_unidade", "salas", "reservas", "pdv", "kds", "catalogo", "estoque", "crm", "assinaturas", "aberturas", "corresp", "impressoes", "clientes"];
+const RECEPCAO = ["painel_parceiro", "conversas_unidade", "pendencias", "salas", "reservas", "pdv", "kds", "catalogo", "estoque", "crm", "assinaturas", "aberturas", "corresp", "impressoes", "clientes"];
 
 const grupo = (menu, id) => menu.find((g) => g.id === id);
 const todos = (menu) => menu.flatMap((g) => g.itens);
@@ -66,11 +66,11 @@ test("telas que ainda não existem (metas, permissões, fechamento de caixa) fic
 });
 
 test("nomes do menu novo", () => {
-  const itens = todos(montarMenuLateral([{ id: "x", label: "x", itens: [p("dash", "Dashboard"), p("assinaturas", "Assinaturas e contratos"), p("financeiro")] }], fin));
+  const itens = todos(montarMenuLateral([{ id: "x", label: "x", itens: [p("dash", "Dashboard"), p("pendencias", "Pendências"), p("assinaturas", "Assinaturas e contratos"), p("financeiro")] }], fin));
   const rotulo = (k) => itens.find((i) => i.key === k)?.label;
   assert.equal(rotulo("dash"), "Painel Executivo");
   assert.equal(rotulo("assinaturas"), "Assinaturas do Site");
-  assert.equal(rotulo("financeiro:pendencias"), "Central de Pendências");
+  assert.equal(itens.find((i) => i.key === "pendencias")?.label, "Central de Pendências");
   assert.equal(rotulo("financeiro:confirmacoes"), "Notificações e Comunicações");
   assert.equal(rotulo("financeiro:conciliacao"), "Conciliação Bancária");
 });

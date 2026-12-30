@@ -8,7 +8,7 @@ import { C, serif, fmt, fmtShort } from "../lib/theme.js";
 import { useStore } from "../lib/store.jsx";
 import { getCurrentCompetencia, MESES_BR as MESES } from "../lib/dateUtils.js";
 import { resumoRecebiveis, hojeSP } from "../lib/financeiro.js";
-import { movimentoDoPeriodo, inadimplencia } from "../lib/indicadores.js";
+import { movimentoDoPeriodo, inadimplencia, resumoDaUnidade } from "../lib/indicadores.js";
 import { cobrancasJaLancadas, competenciaBRT, receitaOnlineNoMes } from "../lib/recebimentosOnline.js";
 import { Store } from "lucide-react";
 
@@ -325,9 +325,8 @@ export default function Dashboard({ go }) {
           const uOcup = uSalas ? Math.round((salasU.filter((s) => s.contratada).length / uSalas) * 100) : 0;
           // Usa as listas COMPLETAS: `clientes`/`lancs` já vêm filtrados pela
           // unidade ativa e zeravam o cartão das outras unidades.
-          const uMembros = todosClientes.filter((c) => c.unidadeId === u.id && c.status !== "inativo").length;
+          const { membros: uMembros, receitaMes: uReceita } = resumoDaUnidade(u.id, { clientes: todosClientes, lancamentos: store.lancamentos || [], ano: comp.ano, mes: comp.mes });
           // Receita do mês corrente (o rótulo diz o mês), não "desde sempre".
-          const uReceita = movimentoDoPeriodo((store.lancamentos || []).filter((l) => l.unidadeId === u.id), { ano: comp.ano, mes: comp.mes, regime: "competencia" }).entradas;
           return (
           <Card
             key={u.id}

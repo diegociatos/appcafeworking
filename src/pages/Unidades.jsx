@@ -10,14 +10,17 @@ import { useStore } from "../lib/store.jsx";
 import { onboardApi } from "../lib/onboardApi.js";
 import { enviarFotoSala } from "../lib/fotosSalas.js";
 import { buscarCnpj, buscarCep } from "../lib/lookup.js";
+import { resumoDaUnidade } from "../lib/indicadores.js";
+import { getCurrentCompetencia } from "../lib/dateUtils.js";
 
 const PALETA = [C.cafe, C.teal, C.cafe2, C.teal3, C.green, C.amber, C.blue, C.red];
 
 export default function Unidades({ go }) {
   const {
     unidades, unidadesVisiveis, viewAs, franqueados, unidadeAtiva,
-    activeUnit, setActiveUnit, salasDe, produtosDe, addUnidade, removerUnidade,
+    activeUnit, setActiveUnit, salasDe, produtosDe, addUnidade, removerUnidade, clientes, lancamentos,
   } = useStore();
+  const comp = getCurrentCompetencia();
   const [novaUnidade, setNovaUnidade] = useState(false);
   const [gerenciando, setGerenciando] = useState(null);
   const [salvando, setSalvando] = useState(false);
@@ -87,6 +90,8 @@ export default function Unidades({ go }) {
       {unidadesVisiveis.map((u, i) => {
         const nSalas = salasDe(u.id).length;
         const nProd = produtosDe(u.id).length;
+        // Calculado dos dados (clientes ativos e entradas pagas do mês), não do campo gravado no cadastro.
+        const { membros, receitaMes } = resumoDaUnidade(u.id, { clientes, lancamentos, ano: comp.ano, mes: comp.mes });
         const franq = franqueados.find((fr) => fr.id === u.franqueadoId);
         return (
           <Card key={u.id} className={`cw-fade cw-fade-${i + 1}`} style={{ marginBottom: 16 }}>
@@ -130,8 +135,8 @@ export default function Unidades({ go }) {
               {[
                 ["Salas", nSalas],
                 ["Produtos", nProd],
-                ["Membros", u.membros],
-                ["Receita/mês", fmtShort(u.receita)],
+                ["Clientes ativos", membros],
+                ["Receita do mês", fmtShort(receitaMes)],
               ].map(([l, v], j) => (
                 <div key={j} style={{ textAlign: "center", minWidth: 84 }}>
                   <div style={{ fontFamily: serif, fontSize: 22, color: u.cor }}>{v}</div>

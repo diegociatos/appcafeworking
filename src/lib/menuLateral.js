@@ -18,7 +18,7 @@ const tab = (id) => ({ finTab: id });
 const pag = (id) => ({ page: id });
 
 export const GRUPOS_MENU = [
-  { id: "principal", label: "", ordem: [pag("painel_parceiro"), pag("dash"), tab("pendencias")] },
+  { id: "principal", label: "", ordem: [pag("painel_parceiro"), pag("dash"), pag("pendencias")] },
   { id: "clientes", label: "Clientes e Contratos", ordem: [pag("clientes"), tab("contratos"), pag("assinaturas"), pag("conversas_unidade")] },
   { id: "comercial", label: "Comercial", ordem: [pag("crm"), pag("planos"), pag("aberturas")] },
   { id: "operacao", label: "Operação", ordem: [pag("salas"), pag("reservas"), pag("corresp"), pag("impressoes"), pag("eventos")] },
@@ -40,10 +40,10 @@ export const GRUPOS_MENU = [
 // Nomes do menu novo (Cada Palavra Maiúscula; conectivos em minúsculo).
 const ROTULOS_PAGINA = {
   dash: "Painel Executivo",
+  pendencias: "Central de Pendências",
   assinaturas: "Assinaturas do Site",
 };
 const ROTULOS_SECAO = {
-  pendencias: "Central de Pendências",
   confirmacoes: "Notificações e Comunicações",
   conciliacao: "Conciliação Bancária",
   extrato: "Fluxo de Caixa",

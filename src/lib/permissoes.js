@@ -39,19 +39,19 @@ export const MATRIZ = {
     tabela_nacional: "gerir", controladoria_grupo: "ver", auditoria: "ver",
   },
   master: {
-    painel_parceiro: "ver", minha_unidade_parceira: "gerir", conversas_unidade: "gerir", dash: "ver", equipe: "gerir", crm: "gerir",
+    painel_parceiro: "ver", minha_unidade_parceira: "gerir", conversas_unidade: "gerir", dash: "ver", pendencias: "gerir", equipe: "gerir", crm: "gerir",
     planos: "gerir", assinaturas: "gerir", aberturas: "gerir", unidades: "gerir", salas: "gerir", patrimonio: "gerir",
     reservas: "gerir", corresp: "gerir", impressoes: "gerir", pdv: "gerir", kds: "gerir", catalogo: "gerir", estoque: "gerir",
     clientes: "gerir", financeiro: "financeiro", controladoria_grupo: "financeiro", boletos: "financeiro", cobrancas: "financeiro",
     notafiscal: "financeiro", eventos: "gerir", auditoria: "ver",
   },
   recepcao: {
-    painel_parceiro: "ver", conversas_unidade: "operar", salas: "ver", reservas: "operar", pdv: "operar", kds: "operar",
+    painel_parceiro: "ver", conversas_unidade: "operar", pendencias: "operar", salas: "ver", reservas: "operar", pdv: "operar", kds: "operar",
     catalogo: "ver", estoque: "operar", crm: "operar", assinaturas: "ver", aberturas: "operar", corresp: "operar",
     impressoes: "operar", clientes: "operar",
   },
   financeiro: {
-    dash: "ver", financeiro: "financeiro", controladoria_grupo: "financeiro", boletos: "financeiro", cobrancas: "financeiro",
+    dash: "ver", pendencias: "gerir", financeiro: "financeiro", controladoria_grupo: "financeiro", boletos: "financeiro", cobrancas: "financeiro",
     notafiscal: "financeiro", planos: "operar", assinaturas: "operar", patrimonio: "gerir", estoque: "operar", catalogo: "operar",
     clientes: "gerir", impressoes: "operar", crm: "operar",
   },
@@ -103,6 +103,7 @@ export const ENTIDADES = {
   crmOrigens: { leitura: "equipe", escrita: "equipe" },
   eventos: { leitura: "equipe", escrita: "equipe" },
   recibos: { leitura: "equipe", escrita: "equipe" },
+  pendenciasTrab: { leitura: "equipe", escrita: "equipe" },
 };
 
 const PAPEIS_GESTAO = new Set(["franqueador", "master", "financeiro"]);

@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useMemo } from "react";
 import {
   LayoutDashboard, KanbanSquare, Building2, CalendarDays, Mail, Coffee,
   Users, Wallet, Mic2, MessageSquare, UserCircle, Settings,
-  Search, Bell, Menu, X, ChevronDown, Check, Store, Eye, LogOut, ShieldCheck, Package, Home, FileText, Barcode, Boxes, Landmark, Tags, DoorOpen, ScrollText, ChefHat, Briefcase, Handshake, Printer, BarChart3, PanelLeftClose, PanelLeftOpen,
+  Search, Bell, Menu, X, ChevronDown, Check, Store, Eye, LogOut, ShieldCheck, Package, Home, FileText, Barcode, Boxes, Landmark, Tags, DoorOpen, ScrollText, ChefHat, Briefcase, Handshake, Printer, BarChart3, PanelLeftClose, PanelLeftOpen, ClipboardList,
 } from "lucide-react";
 import { C, sans, serif, fmt, shadow } from "./lib/theme.js";
 import { useStore, PERFIS } from "./lib/store.jsx";
@@ -62,6 +62,7 @@ import CafeteriaCliente from "./pages/cliente/Cafeteria.jsx";
 import Impressoes from "./pages/Impressoes.jsx";
 import ImpressoesCliente from "./pages/cliente/Impressoes.jsx";
 import Aberturas from "./pages/Aberturas.jsx";
+import CentralPendencias from "./pages/CentralPendencias.jsx";
 import { aberturasApi } from "./lib/aberturasApi.js";
 
 const NAV = [
@@ -69,6 +70,7 @@ const NAV = [
   { id: "minha_unidade_parceira", label: "Configurar unidade", icon: Building2, group: "gestao" },
   { id: "conversas_unidade", label: "Conversas", icon: MessageSquare, group: "relacionamento" },
   { id: "dash", label: "Dashboard", icon: LayoutDashboard, group: "principal" },
+  { id: "pendencias", label: "Central de Pendências", icon: ClipboardList, group: "principal" },
   { id: "franqueados", label: "Contas", icon: Store, group: "comercial" },
   { id: "parceiros", label: "Parceiros", icon: Handshake, group: "comercial" },
   { id: "crm", label: "CRM · Leads", icon: KanbanSquare, group: "comercial" },
@@ -111,7 +113,7 @@ const NAV_GRUPOS = [
 
 const PAGES = {
   painel_parceiro: PainelParceiro, minha_unidade_parceira: MinhaUnidadeParceira, conversas_unidade: ConversasUnidade,
-  dash: Dashboard, franqueados: Franqueados, crm: CRM, unidades: Unidades,
+  dash: Dashboard, pendencias: CentralPendencias, franqueados: Franqueados, crm: CRM, unidades: Unidades,
   reservas: Reservas, corresp: Correspondencias, pdv: PDV, clientes: Clientes, impressoes: Impressoes,
   financeiro: Financeiro, controladoria_grupo: ControladoriaGrupo, boletos: Boletos, cobrancas: Cobrancas, notafiscal: NotaFiscal, estoque: Estoque, patrimonio: Patrimonio, eventos: Eventos,
   area: AreaCliente, equipe: Equipe, catalogo: Catalogo, planos: Planos, tabela_nacional: PlanosNacionais, parceiros: Parceiros, salas: Salas, config: Configuracoes, auditoria: Auditoria, kds: KDS,
