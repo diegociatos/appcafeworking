@@ -9,6 +9,7 @@ import {
 import { Card, Badge, Btn, PageHead, Empty, Modal, Field, ConfirmDialog } from "../components/ui.jsx";
 import { C, serif, fmt, inp } from "../lib/theme.js";
 import { useStore, PERFIS } from "../lib/store.jsx";
+import Ficha360Cliente from "../components/Ficha360Cliente.jsx";
 import { buscarCnpj, buscarCep } from "../lib/lookup.js";
 import { textoDesde } from "../lib/unidadeNome.js";
 import { acessoClienteApi, situacaoAcesso } from "../lib/acessoClienteApi.js";
@@ -790,6 +791,7 @@ function ClienteDetalhe({ cli, onBack, onEditar, onExcluir, acesso, podeConvidar
 
         <DocumentosCorrespondencias cli={cli} go={go} />
       </div>
+      <Ficha360Cliente cli={cli} />
     </div>
   );
 }
