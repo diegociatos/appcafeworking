@@ -11,6 +11,7 @@ import { resumoRecebiveis, hojeSP } from "../lib/financeiro.js";
 import { movimentoDoPeriodo, inadimplencia, resumoDaUnidade } from "../lib/indicadores.js";
 import { cobrancasJaLancadas, competenciaBRT, receitaOnlineNoMes } from "../lib/recebimentosOnline.js";
 import { Store } from "lucide-react";
+import { OcupacaoPorTipo, MetasComerciais } from "../components/PainelMetasOcupacao.jsx";
 
 const ICONS = { fatura: Receipt, corresp: Mail, sala: DoorOpen, lead: Target, estoque: AlertCircle };
 
@@ -315,6 +316,12 @@ export default function Dashboard({ go }) {
             ))}
           </Card>
         ))}
+      </div>
+
+      {/* Ocupação por tipo de espaço e metas comerciais */}
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 22 }} className="cw-grid-stack">
+        <OcupacaoPorTipo salas={salas} reservasDoMes={reservasDoMes} comp={comp} />
+        <MetasComerciais store={store} unidadeId={ativo} comp={comp} lancamentos={lancs} clientes={clientes} />
       </div>
 
       {/* Unidades */}

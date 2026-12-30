@@ -40,24 +40,24 @@ create policy "app_state: dados da gestao" on public.app_state
 create policy "app_state: configuracao so gestao insert" on public.app_state
   as restrictive for insert
   with check (
-    entity not in ('planos', 'planoContas', 'configVenda', 'cobrancaTemplate', 'notificacaoPrefs')
+    entity not in ('planos', 'planoContas', 'configVenda', 'cobrancaTemplate', 'notificacaoPrefs', 'metasComerciais')
     or is_platform_admin() or is_unidade_financeiro(unidade_id)
   );
 
 create policy "app_state: configuracao so gestao update" on public.app_state
   as restrictive for update
   using (
-    entity not in ('planos', 'planoContas', 'configVenda', 'cobrancaTemplate', 'notificacaoPrefs')
+    entity not in ('planos', 'planoContas', 'configVenda', 'cobrancaTemplate', 'notificacaoPrefs', 'metasComerciais')
     or is_platform_admin() or is_unidade_financeiro(unidade_id)
   )
   with check (
-    entity not in ('planos', 'planoContas', 'configVenda', 'cobrancaTemplate', 'notificacaoPrefs')
+    entity not in ('planos', 'planoContas', 'configVenda', 'cobrancaTemplate', 'notificacaoPrefs', 'metasComerciais')
     or is_platform_admin() or is_unidade_financeiro(unidade_id)
   );
 
 create policy "app_state: configuracao so gestao delete" on public.app_state
   as restrictive for delete
   using (
-    entity not in ('planos', 'planoContas', 'configVenda', 'cobrancaTemplate', 'notificacaoPrefs')
+    entity not in ('planos', 'planoContas', 'configVenda', 'cobrancaTemplate', 'notificacaoPrefs', 'metasComerciais')
     or is_platform_admin() or is_unidade_financeiro(unidade_id)
   );
