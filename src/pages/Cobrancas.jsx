@@ -8,6 +8,8 @@ import { asaasApi } from "../lib/asaasApi.js";
 import { fetchCobrancasDb } from "../lib/supabaseDb.js";
 import ReciboView from "../components/ReciboView.jsx";
 import { buscarCnpj } from "../lib/lookup.js";
+import BarraCobranca from "../components/BarraCobranca.jsx";
+import { acharParcelaAberta } from "../lib/cobrancaCentral.js";
 
 const STATUS = {
   pendente: { label: "Aguardando", cor: C.amber, bg: C.amberPale },
@@ -30,7 +32,7 @@ const mapCob = (c) => ({
   pixPayload: c.pix_payload, descricao: c.descricao,
 });
 
-export default function Cobrancas({ go }) {
+export default function Cobrancas({ go, setFinTab }) {
   const store = useStore();
   const { activeUnit, unidadeAtiva } = store;
   const [lista, setLista] = useState([]);
@@ -78,8 +80,9 @@ export default function Cobrancas({ go }) {
 
   return (
     <div>
+      <BarraCobranca page="cobrancas" finTab={undefined} go={go} setFinTab={setFinTab} />
       <PageHead
-        title="Contas a receber"
+        title="Cartão e PIX"
         sub={`Lance uma cobrança e já escolha boleto, PIX, cartão, nota fiscal ou recibo · ${unidadeAtiva?.nome || ""}.`}
         action={
           <div style={{ display: "flex", gap: 8 }}>
@@ -257,7 +260,7 @@ const DOCS = [
 const ddmm = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : "—");
 
 function CobrancaForm({ store, onCriada }) {
-  const { activeUnit, unidadeAtiva, clientesDe, planosDe, addLancamento, contasDe, emitirNFSe, emitirRecibo, configFiscalDe } = store;
+  const { activeUnit, unidadeAtiva, clientesDe, planosDe, addLancamento, updateLancamento, lancamentosDe, contasDe, emitirNFSe, emitirRecibo, configFiscalDe } = store;
   const clientes = clientesDe(unidadeAtiva?.nome) || [];
   const planos = planosDe(activeUnit) || [];
   const cfgFiscal = configFiscalDe(activeUnit);
@@ -291,6 +294,14 @@ function CobrancaForm({ store, onCriada }) {
   const criar = async () => {
     setErro(null);
     if (!valido) return setErro("Preencha cliente, documento e valor.");
+    // Parcela já existente do cliente, no mesmo valor: a cobrança LIGA a ela, não cria outro título.
+    let vincularId = null;
+    const candidatas = acharParcelaAberta(lancamentosDe(activeUnit), { clienteId: f.clienteId, valor: f.valor });
+    if (candidatas.length) {
+      const p = candidatas[0];
+      const comp = `${String((Number(p.mes) || 0) + 1).padStart(2, "0")}/${p.ano}`;
+      if (window.confirm(`Este cliente já tem uma parcela em aberto no mesmo valor (${p.descricao || "parcela"}, ${fmt(p.valor)}, competência ${comp}).\n\nOK: cobrar ESSA parcela (nenhum título novo é criado).\nCancelar: criar um título novo, avulso.`)) vincularId = p.id;
+    }
     setBusy(true);
     try {
       let cobranca;
@@ -315,8 +326,9 @@ function CobrancaForm({ store, onCriada }) {
         };
       }
 
-      // Lança no financeiro como conta a receber (vinculada à cobrança).
-      addLancamento(activeUnit, {
+      // Lança no financeiro como conta a receber (vinculada à cobrança), ou liga à parcela existente.
+      if (vincularId) updateLancamento(vincularId, { cobrancaId: cobranca.id });
+      else addLancamento(activeUnit, {
         tipo: "entrada", descricao: descricaoFinal,
         categoria: "Receita Operacional Bruta", subcategoria: planos.find((p) => p.id === f.planoId)?.nome || "",
         valor: +f.valor, contaId: contasDe(activeUnit)[0]?.id, data: ddmm(cobranca.vencimento),
