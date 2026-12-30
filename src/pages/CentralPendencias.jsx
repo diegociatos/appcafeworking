@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { CheckCircle2, ChevronDown, ChevronUp, ArrowRight, Search } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronUp, ArrowRight, Search, Download } from "lucide-react";
 import { Card, Badge, Btn, PageHead, Empty } from "../components/ui.jsx";
 import { C, serif, fmt, inp } from "../lib/theme.js";
 import { useStore } from "../lib/store.jsx";
 import { pendenciasDaUnidade } from "../lib/pendenciasStore.js";
+import { baixarCSV, hojeArquivo } from "../lib/exportarTabela.js";
 import { podeAcao } from "../lib/permissoes.js";
 import {
   AREAS, PRIORIDADES, STATUS_TRABALHO, ordenarFila,
@@ -46,6 +47,18 @@ export default function CentralPendencias({ go, setFinTab }) {
     go(p.destino.page);
   };
   const salvar = (p, patch) => store.salvarPendenciaTrab(activeUnit, p.chave, patch);
+  const exportar = () => baixarCSV(`pendencias-${hojeArquivo()}`, [
+    { titulo: "Área", valor: (p) => AREAS[p.area]?.rotulo || p.area },
+    { titulo: "Tipo", valor: (p) => p.tipo },
+    { titulo: "Prioridade", valor: (p) => PRIORIDADES[p.prioridade] || p.prioridade },
+    { titulo: "Situação", valor: (p) => ROTULO_SITUACAO[p.situacao] || p.situacao },
+    { titulo: "Cliente", valor: (p) => p.cliente },
+    { titulo: "Registro", valor: (p) => p.registro },
+    { titulo: "Valor", valor: (p) => p.valor, tipo: "dinheiro" },
+    { titulo: "Prazo", valor: (p) => dataBR(p.prazo) },
+    { titulo: "Responsável", valor: (p) => p.responsavel },
+    { titulo: "Detalhe", valor: (p) => p.detalhe },
+  ], visiveis);
 
   const cards = [
     ["Na fila", resumo.abertas, C.text, null],
@@ -55,7 +68,8 @@ export default function CentralPendencias({ go, setFinTab }) {
 
   return (
     <div>
-      <PageHead title="Central de Pendências" sub="Tudo o que precisa de ação na unidade, financeiro, comercial e operação, em uma fila só. Cada ocorrência aparece uma vez." />
+      <PageHead title="Central de Pendências" sub="Tudo o que precisa de ação na unidade, financeiro, comercial e operação, em uma fila só. Cada ocorrência aparece uma vez."
+        action={<Btn variant="ghost" disabled={!visiveis.length} onClick={exportar}><Download size={15} /> Exportar Excel (CSV)</Btn>} />
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 12, marginBottom: 16 }}>
         {cards.map(([rot, n, cor, alvo]) => (
