@@ -11,12 +11,13 @@ import Fornecedores from "./financeiro/Fornecedores.jsx";
 import FluxoProjetado from "./financeiro/FluxoProjetado.jsx";
 import ContasPR, { BaixaModal } from "./financeiro/ContasPR.jsx";
 import { ehTransferencia, semTransferencias } from "../lib/transferencias.js";
+import { movimentoDoPeriodo, inadimplencia } from "../lib/indicadores.js";
 import { calcularEncargos } from "../lib/encargos.js";
 import { Card, Badge, Btn, PageHead, Modal, Field, Empty, FileInput } from "../components/ui.jsx";
 import { C, serif, sans, fmt, fmtShort, inp } from "../lib/theme.js";
 import { useStore, SECOES, COBRANCA_TEMPLATE_DEFAULT, MODO_REAL } from "../lib/store.jsx";
 import {
-  getCurrentCompetencia, anoDoLancamento, chaveDoLancamento, noPeriodo, anosDisponiveis, competenciaComAno,
+  getCurrentCompetencia, anoDoLancamento, chaveDoLancamento, anosDisponiveis, competenciaComAno,
 } from "../lib/dateUtils.js";
 import { resumoRecebiveis, hojeSP, ehNaoComercial, dataCaixa, mesesSemProvisao, vencimentosAte, vencimentoReal, dataValidaCompleta } from "../lib/financeiro.js";
 import { gerarModeloFluxo, lerPlanilhaFluxo, validarLinhas, exportarExtratoExcel, exportarProvisaoExcel } from "../lib/fluxoImport.js";
@@ -152,8 +153,9 @@ export default function Financeiro({ finTab, setFinTab, go }) {
   const aReceber = _recebKpi.vencido.total + _recebKpi.a_vencer.total;
   const aReceberFuturo = _recebKpi.futuro.total;
   const aPagar = lancamentos.filter((l) => l.tipo === "saida" && l.status === "previsto").reduce((s, l) => s + l.valor, 0);
-  const entradasMes = semTransferencias(lancamentos).filter((l) => noPeriodo(l, ANO_ATUAL, MES_ATUAL) && l.tipo === "entrada" && l.status === "pago").reduce((s, l) => s + l.valor, 0);
-  const saidasMes = semTransferencias(lancamentos).filter((l) => noPeriodo(l, ANO_ATUAL, MES_ATUAL) && l.tipo === "saida" && l.status === "pago").reduce((s, l) => s + l.valor, 0);
+  const _movMesAtual = movimentoDoPeriodo(lancamentos, { ano: ANO_ATUAL, mes: MES_ATUAL, regime: "competencia" });
+  const entradasMes = _movMesAtual.entradas;
+  const saidasMes = _movMesAtual.saidas;
   const resultadoMes = entradasMes - saidasMes;
 
   const secaoAtual = FIN_GRUPOS.flatMap((g) => g.itens).find((i) => i.id === tab);
@@ -179,7 +181,7 @@ export default function Financeiro({ finTab, setFinTab, go }) {
         <Kpi label="Saldo em contas" valor={saldoTotal} icon={Wallet} cor={C.teal} sub={`${contas.length} contas`} />
         <Kpi label="A receber" valor={aReceber} icon={ArrowUpRight} cor={C.green} sub={aReceberFuturo > 0 ? `+ ${fmt(aReceberFuturo)} projeção futura` : "Vencidos + a vencer"} />
         <Kpi label="A pagar" valor={aPagar} icon={ArrowDownRight} cor={C.red} sub="Despesas previstas" />
-        <Kpi label="Resultado do mês" valor={resultadoMes} icon={TrendingUp} cor={resultadoMes >= 0 ? C.green : C.red} sub={`Entradas − saídas (${MESES[MES_ATUAL]}/${ANO_ATUAL})`} />
+        <Kpi label="Resultado do mês" valor={resultadoMes} icon={TrendingUp} cor={resultadoMes >= 0 ? C.green : C.red} sub={`Entradas − saídas pagas, por competência (${MESES[MES_ATUAL]}/${ANO_ATUAL})`} />
       </div>
 
       {avisoBaixa && (
@@ -664,10 +666,8 @@ function VisaoGeral({ lancamentos, onAbrir }) {
   const [ano, setAno] = useState(ANO_ATUAL);
   const recentes = lancamentos.slice(0, 6);
   const fluxo = MESES.map((label, m) => {
-    const doMes = semTransferencias(lancamentos).filter((l) => noPeriodo(l, ano, m));
-    const e = doMes.filter((l) => l.tipo === "entrada").reduce((s, l) => s + l.valor, 0);
-    const sa = doMes.filter((l) => l.tipo === "saida").reduce((s, l) => s + l.valor, 0);
-    return { label, entrada: e, saida: sa, saldo: e - sa };
+    const mov = movimentoDoPeriodo(lancamentos, { ano, mes: m, regime: "competencia", incluirPrevisto: true });
+    return { label, entrada: mov.entradas, saida: mov.saidas, saldo: mov.resultado };
   });
   return (
     <div style={{ display: "grid", gridTemplateColumns: "1.5fr 1fr", gap: 16 }} className="cw-grid-stack">
@@ -676,7 +676,7 @@ function VisaoGeral({ lancamentos, onAbrir }) {
           <div style={{ fontFamily: serif, fontSize: 19 }}>Movimentação do ano</div>
           <SeletorAno valor={ano} onChange={setAno} anos={anosDisponiveis(lancamentos)} />
         </div>
-        <div style={{ fontSize: 12, color: C.text3, marginBottom: 18 }}>Entradas e saídas mês a mês de {ano} (realizado + provisionado)</div>
+        <div style={{ fontSize: 12, color: C.text3, marginBottom: 18 }}>Entradas e saídas mês a mês de {ano} (realizado + provisionado, por competência)</div>
         <GraficoFluxo fluxo={fluxo} />
       </Card>
       <Card style={{ padding: 0, overflow: "hidden" }}>
@@ -2227,11 +2227,11 @@ function Controladoria({ lancamentos = [], contas = [], store, activeUnit, unida
   const saldoConciliado = saldoInicial + pagos.filter((l) => l.conferidoExtrato).reduce((s, l) => s + sinal(l) * (l.valor || 0), 0);
   const aConferir = pagos.filter((l) => !l.conferidoExtrato).reduce((s, l) => s + sinal(l) * (l.valor || 0), 0);
 
-  // Resultado do mês (regime de caixa, comercial)
-  const noMesCaixa = (l) => { const c = dataCaixa(l); return c && c.ano === anoSel && c.mes === mesSel; };
-  const recebidoMes = pagos.filter((l) => l.tipo === "entrada" && !ehNaoComercial(l) && noMesCaixa(l)).reduce((s, l) => s + l.valor, 0);
-  const pagoMes = pagos.filter((l) => l.tipo === "saida" && !ehNaoComercial(l) && noMesCaixa(l)).reduce((s, l) => s + l.valor, 0);
-  const resultadoMes = recebidoMes - pagoMes;
+  // Resultado do mês: regime de CAIXA (dia do pagamento), fonte unica de indicadores.
+  const movMes = movimentoDoPeriodo(lancamentos, { ano: anoSel, mes: mesSel, regime: "caixa" });
+  const recebidoMes = movMes.entradas;
+  const pagoMes = movMes.saidas;
+  const resultadoMes = movMes.resultado;
 
   // Projeção de caixa
   const prox7 = vencimentosAte(lancamentos, hoje, 7);
@@ -2257,8 +2257,7 @@ function Controladoria({ lancamentos = [], contas = [], store, activeUnit, unida
 
   // Receita por serviço (subcategoria) — recebido comercial no mês (regime caixa).
   const porServicoMap = new Map();
-  for (const l of pagos) {
-    if (l.tipo !== "entrada" || ehNaoComercial(l) || !noMesCaixa(l)) continue;
+  for (const l of movMes.itensEntrada) {
     const k = (l.subcategoria || l.categoria || "Outros").trim() || "Outros";
     porServicoMap.set(k, (porServicoMap.get(k) || 0) + (l.valor || 0));
   }
@@ -2272,7 +2271,7 @@ function Controladoria({ lancamentos = [], contas = [], store, activeUnit, unida
       {sub && <div style={{ fontSize: 11, color: C.text4, marginTop: 2 }}>{sub}</div>}
     </Card>
   );
-  const listaDrill = drill === "aging" ? vencidos.map((x) => x.l) : drill === "prox7" ? prox7.itens.map((x) => x.l) : drill === "prox30" ? prox30.itens.map((x) => x.l) : [];
+  const listaDrill = drill === "aging" ? vencidos.map((x) => x.l) : drill === "prox7" ? prox7.itens.map((x) => x.l) : drill === "prox30" ? prox30.itens.map((x) => x.l) : drill === "mov" ? [...movMes.itensEntrada, ...movMes.itensSaida] : [];
 
   return (
     <>
@@ -2291,7 +2290,7 @@ function Controladoria({ lancamentos = [], contas = [], store, activeUnit, unida
         <KPI titulo="Saldo em caixa" valor={saldoCaixa} />
         <KPI titulo="Saldo conciliado" valor={saldoConciliado} cor={C.teal} sub="só movimentos conferidos no extrato" />
         <KPI titulo="A conferir no extrato" valor={aConferir} cor={Math.abs(aConferir) > 0.005 ? C.amber : C.text4} sub="pagos ainda não conferidos" />
-        <KPI titulo={`Resultado de ${MESES[mesSel]} (caixa)`} valor={resultadoMes} cor={resultadoMes >= 0 ? C.green : C.red} sub={`recebido ${fmt(recebidoMes)} · pago ${fmt(pagoMes)}`} />
+        <KPI titulo={`Resultado de ${MESES[mesSel]} (caixa)`} valor={resultadoMes} cor={resultadoMes >= 0 ? C.green : C.red} onClick={() => setDrill(drill === "mov" ? null : "mov")} aberto={drill === "mov"} sub={`recebido ${fmt(recebidoMes)} · pago ${fmt(pagoMes)} · clique para ver os lançamentos`} />
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: 12, marginBottom: 14 }}>
@@ -2363,7 +2362,7 @@ function Controladoria({ lancamentos = [], contas = [], store, activeUnit, unida
       {drill && (
         <Card style={{ padding: 0, overflow: "hidden" }}>
           <div style={{ padding: "12px 18px", borderBottom: `1px solid ${C.border2}`, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <span style={{ fontWeight: 700, fontSize: 13.5 }}>{drill === "aging" ? "Títulos vencidos" : drill === "prox7" ? "Vencendo em 7 dias" : "Vencendo em 30 dias"} ({listaDrill.length})</span>
+            <span style={{ fontWeight: 700, fontSize: 13.5 }}>{drill === "aging" ? "Títulos vencidos" : drill === "prox7" ? "Vencendo em 7 dias" : drill === "mov" ? `Lançamentos pagos que compõem o resultado de ${MESES[mesSel]}/${anoSel} (caixa)` : "Vencendo em 30 dias"} ({listaDrill.length})</span>
             <button onClick={() => setDrill(null)} className="cw-btn" style={{ color: C.text3, padding: 4 }}><X size={16} /></button>
           </div>
           <div style={{ overflowX: "auto", maxHeight: 360 }}>
@@ -2374,7 +2373,7 @@ function Controladoria({ lancamentos = [], contas = [], store, activeUnit, unida
                   <div style={{ fontWeight: 600, fontSize: 13 }}>{nomeCli(l)}</div>
                   <div style={{ fontSize: 11.5, color: C.text3 }}>{l.descricao || l.categoria || "—"}</div>
                 </div>
-                <div style={{ fontSize: 12, color: C.text3, textAlign: "right" }}>{l.dataVencimento || l.data || "—"}</div>
+                <div style={{ fontSize: 12, color: C.text3, textAlign: "right" }}>{(drill === "mov" ? l.dataPagamento : null) || l.dataVencimento || l.data || "—"}</div>
                 <div style={{ fontSize: 13, fontWeight: 700, color: l.tipo === "saida" ? C.red : C.green, textAlign: "right" }}>{l.tipo === "saida" ? "−" : ""}{fmt(l.valor)}</div>
               </div>
             ))}
@@ -2990,6 +2989,7 @@ function Inadimplencia({ clientes = [], lancamentos = [], contas = [], categoria
   };
 
   const total = vencidos.reduce((s, x) => s + (x.l.valor || 0), 0);
+  const inadResumo = inadimplencia(vencidos); // clientes distintos; titulo sem cliente a parte
   const maiorAtraso = vencidos[0]?.dias || 0;
 
   // Cobranças do Asaas (assinaturas, site) vencidas e SEM lançamento: antes ficavam fora
@@ -3104,7 +3104,7 @@ function Inadimplencia({ clientes = [], lancamentos = [], contas = [], categoria
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))", gap: 12, marginBottom: 14 }}>
         <Card onClick={vencidos.length ? () => { setFaixaSel(null); irParaTitulos(); } : undefined} title={vencidos.length ? "Ver os títulos que somam este total" : undefined} style={{ cursor: vencidos.length ? "pointer" : "default" }}><div style={{ fontSize: 12.5, color: C.text3 }}>Total vencido (lançamentos)</div><div style={{ fontFamily: serif, fontSize: 26, color: C.red }}>{fmt(total)}</div>{vencidos.length > 0 && <div style={{ fontSize: 11, color: C.text4, marginTop: 2 }}>ver {vencidos.length} título(s) →</div>}</Card>
-        <Card><div style={{ fontSize: 12.5, color: C.text3 }}>Clientes inadimplentes</div><div style={{ fontFamily: serif, fontSize: 26 }}>{porCliente.length}</div></Card>
+        <Card><div style={{ fontSize: 12.5, color: C.text3 }}>Clientes inadimplentes</div><div style={{ fontFamily: serif, fontSize: 26 }}>{inadResumo.clientes}</div>{inadResumo.titulosSemCliente > 0 && <div style={{ fontSize: 11, color: C.text4, marginTop: 2 }}>+ {inadResumo.titulosSemCliente} título(s) sem cliente ({fmt(inadResumo.valorSemCliente)})</div>}</Card>
         <Card onClick={vencidos.length ? () => { setFaixaSel(null); irParaTitulos(); } : undefined} title={vencidos.length ? "Ver a lista de títulos" : undefined} style={{ cursor: vencidos.length ? "pointer" : "default" }}><div style={{ fontSize: 12.5, color: C.text3 }}>Títulos vencidos</div><div style={{ fontFamily: serif, fontSize: 26 }}>{vencidos.length}</div></Card>
         <Card><div style={{ fontSize: 12.5, color: C.text3 }}>Maior atraso</div><div style={{ fontFamily: serif, fontSize: 26 }}>{maiorAtraso} <span style={{ fontSize: 14, color: C.text3 }}>dias</span></div></Card>
       </div>
