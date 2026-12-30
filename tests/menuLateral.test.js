@@ -2,6 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { montarMenuLateral, itemAtivo, GRUPOS_MENU } from "../src/lib/menuLateral.js";
 
+// Telas que viraram abas da Central de Cobranças: saem do menu, mas seguem existindo (ver cobrancaCentral.test.js).
+const ABAS_DA_CENTRAL = ["boletos", "cobrancas", "inadimplencia", "online"];
+
 const FIN_IDS = [
   "visao", "faturamento", "extrato", "transferencias", "conciliacao", "inconsistencias", "receber", "pagar",
   "inadimplencia", "central", "contratos", "confirmacoes", "controladoria", "dre", "provisao", "recebimentos", "online",
@@ -35,8 +38,8 @@ test("o menu da equipe tem os grupos pedidos, na ordem", () => {
 test("cada tela e cada aba do Financeiro aparece exatamente uma vez", () => {
   const menu = montarMenuLateral(nav(MASTER), fin);
   const itens = todos(menu);
-  for (const id of MASTER.filter((x) => x !== "financeiro")) assert.equal(itens.filter((i) => i.page === id && !i.finTab).length, 1, id);
-  for (const id of FIN_IDS) assert.equal(itens.filter((i) => i.finTab === id).length, 1, id);
+  for (const id of MASTER.filter((x) => x !== "financeiro")) assert.equal(itens.filter((i) => i.page === id && !i.finTab).length, ABAS_DA_CENTRAL.includes(id) ? 0 : 1, id);
+  for (const id of FIN_IDS) assert.equal(itens.filter((i) => i.finTab === id).length, ABAS_DA_CENTRAL.includes(id) ? 0 : 1, id);
   assert.equal(new Set(itens.map((i) => i.key)).size, itens.length);
 });
 
@@ -56,8 +59,8 @@ test("cada assunto fica no grupo certo", () => {
   const adm = ids(grupo(menu, "administrativo"));
   for (const x of ["minha_unidade_parceira", "unidades", "equipe", "fornecedores", "bancos", "categorias", "patrimonio", "auditoria"]) assert.ok(adm.includes(x), x);
   const fi = ids(grupo(menu, "financeiro"));
-  for (const x of ["controladoria_grupo", "controladoria", "receber", "faturamento", "notafiscal", "inadimplencia", "central", "boletos", "cobrancas", "pagar", "extrato", "conciliacao", "dre"]) assert.ok(fi.includes(x), x);
-  assert.ok(fi.indexOf("receber") < fi.indexOf("inadimplencia") && fi.indexOf("inadimplencia") < fi.indexOf("pagar") && fi.indexOf("pagar") < fi.indexOf("conciliacao"));
+  for (const x of ["controladoria_grupo", "controladoria", "receber", "faturamento", "notafiscal", "central", "pagar", "extrato", "conciliacao", "dre"]) assert.ok(fi.includes(x), x);
+  assert.ok(fi.indexOf("receber") < fi.indexOf("central") && fi.indexOf("central") < fi.indexOf("pagar") && fi.indexOf("pagar") < fi.indexOf("conciliacao"));
 });
 
 test("telas que ainda não existem (metas, permissões, fechamento de caixa) ficam ocultas", () => {
@@ -117,6 +120,15 @@ test("grupo que ficou vazio não aparece", () => {
   assert.deepEqual(menu.map((g) => g.id), ["operacao"]);
 });
 
+test("dentro de qualquer tela da Central de Cobranças, o item Central fica marcado", () => {
+  const central = { page: "financeiro", finTab: "central" };
+  assert.equal(itemAtivo(central, "boletos", undefined), true);
+  assert.equal(itemAtivo(central, "cobrancas", undefined), true);
+  assert.equal(itemAtivo(central, "financeiro", "inadimplencia"), true);
+  assert.equal(itemAtivo(central, "financeiro", "online"), true);
+  assert.equal(itemAtivo(central, "financeiro", "dre"), false);
+});
+
 test("itemAtivo distingue as abas do Financeiro", () => {
   const item = { page: "financeiro", finTab: "dre" };
   assert.equal(itemAtivo(item, "financeiro", "dre"), true);
@@ -127,7 +139,7 @@ test("itemAtivo distingue as abas do Financeiro", () => {
 
 test("os ids de tela e de aba não mudam (links antigos continuam valendo)", () => {
   const itens = todos(montarMenuLateral(nav(MASTER), fin));
-  assert.ok(itens.some((i) => i.page === "financeiro" && i.finTab === "inadimplencia"));
-  assert.ok(itens.some((i) => i.page === "boletos" && !i.finTab));
+  assert.ok(itens.some((i) => i.page === "financeiro" && i.finTab === "central"));
+  assert.ok(itens.some((i) => i.page === "notafiscal" && !i.finTab));
   assert.ok(itens.every((i) => i.key && i.page));
 });

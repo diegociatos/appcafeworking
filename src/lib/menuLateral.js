@@ -14,6 +14,8 @@
 // Os ids de tela e de aba continuam os mesmos: links e atalhos antigos valem.
 // ============================================================================
 
+import { SO_PELA_CENTRAL, ehTelaDaCentral } from "./cobrancaCentral.js";
+
 const tab = (id) => ({ finTab: id });
 const pag = (id) => ({ page: id });
 
@@ -67,6 +69,12 @@ export function montarMenuLateral(navGrupos, finItens, { ehParceira = false } = 
   const temFinanceiro = porId.has("financeiro");
   const secoes = new Map(temFinanceiro ? finItens.filter((s) => !s.soParceiro || ehParceira).map((s) => [s.id, s]) : []);
   const colocadas = new Set(["financeiro"]); // a tela "Financeiro" vira as seções dele
+  // Com a Central de Cobranças no menu, Boletos, Cartão/PIX, Inadimplência e Recebimentos
+  // Online viram abas dela (BarraCobranca) e saem da lista. Sem a Central, continuam soltas.
+  if (secoes.has("central")) {
+    SO_PELA_CENTRAL.abas.forEach((id) => secoes.delete(id));
+    SO_PELA_CENTRAL.paginas.forEach((id) => colocadas.add(id));
+  }
 
   const grupos = GRUPOS_MENU.map((g) => {
     const itens = [];
@@ -91,5 +99,7 @@ export function montarMenuLateral(navGrupos, finItens, { ehParceira = false } = 
 }
 
 export function itemAtivo(item, pageId, finTab) {
+  // Boletos, Cartão/PIX, Inadimplência e Recebimentos Online vivem dentro da Central de Cobranças.
+  if (item.page === "financeiro" && item.finTab === "central" && ehTelaDaCentral(pageId, finTab)) return true;
   return item.page === pageId && (!item.finTab || item.finTab === finTab);
 }

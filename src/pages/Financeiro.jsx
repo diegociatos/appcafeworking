@@ -16,6 +16,7 @@ import { sugerirConciliacoes } from "../lib/conciliacao.js";
 import { relatorioInconsistencias, SEVERIDADES } from "../lib/inconsistencias.js";
 import { calcularEncargos } from "../lib/encargos.js";
 import { Card, Badge, Btn, PageHead, Modal, Field, Empty, FileInput } from "../components/ui.jsx";
+import BarraCobranca from "../components/BarraCobranca.jsx";
 import { C, serif, sans, fmt, fmtShort, inp } from "../lib/theme.js";
 import { useStore, SECOES, COBRANCA_TEMPLATE_DEFAULT, MODO_REAL } from "../lib/store.jsx";
 import {
@@ -164,6 +165,7 @@ export default function Financeiro({ finTab, setFinTab, go }) {
 
   return (
     <div>
+      <BarraCobranca page="financeiro" finTab={tab} go={go} setFinTab={setFinTab} />
       <PageHead
         title={secaoAtual ? `Financeiro · ${secaoAtual.label}` : "Financeiro"}
         sub={`Gestão financeira da unidade ${unidadeAtiva?.nome || ""} · fluxo de caixa, contas, DRE e bancos.`}

@@ -4,6 +4,7 @@ import {
   QrCode, Building2, ShieldCheck, Trash2, Info, RefreshCw, Plug, CheckCircle2, ExternalLink, Mail, Search,
 } from "lucide-react";
 import { Card, Badge, Btn, PageHead, Modal, Field, Empty, ConfirmDialog } from "../components/ui.jsx";
+import BarraCobranca from "../components/BarraCobranca.jsx";
 import { C, serif, sans, fmt, inp } from "../lib/theme.js";
 import { useStore } from "../lib/store.jsx";
 import { supabaseConfigured, boletosApi } from "../lib/boletosApi.js";
@@ -45,7 +46,7 @@ const STATUS = {
 
 const fmtData = (d) => (d ? d.split("-").reverse().join("/") : "—");
 
-export default function Boletos() {
+export default function Boletos({ go, setFinTab }) {
   const store = useStore();
   const { activeUnit, unidadeAtiva } = store;
   const contas = store.bankAccountsDe(activeUnit);
@@ -93,6 +94,7 @@ export default function Boletos() {
 
   return (
     <div>
+      <BarraCobranca page="boletos" finTab={undefined} go={go} setFinTab={setFinTab} />
       <PageHead
         title="Boletos"
         sub={`Emissão de boletos bancários da unidade ${unidadeAtiva?.nome || ""} — pela conta do franqueado ou do franqueador.`}

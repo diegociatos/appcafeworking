@@ -63,6 +63,8 @@ import Impressoes from "./pages/Impressoes.jsx";
 import ImpressoesCliente from "./pages/cliente/Impressoes.jsx";
 import Aberturas from "./pages/Aberturas.jsx";
 import CentralPendencias from "./pages/CentralPendencias.jsx";
+import { pendenciasDaUnidade } from "./lib/pendenciasStore.js";
+import { podeAcao } from "./lib/permissoes.js";
 import { aberturasApi } from "./lib/aberturasApi.js";
 
 const NAV = [
@@ -124,7 +126,8 @@ const PAGES = {
 };
 
 export default function App() {
-  const { viewAs, franqueadoAtivo, unidadeEhParceira, perfil, setPerfil, activeUnit, pedidosDe, clientes, correspondenciasDe, reservas, meuPerfil, contratosVencendoDe, notificacaoPrefs, aplicarSessaoUsuario, hydrateFromDb, hydrateOperacional, estoqueBaixoDe, syncErrors } = useStore();
+  const store = useStore();
+  const { viewAs, franqueadoAtivo, unidadeEhParceira, perfil, setPerfil, activeUnit, pedidosDe, clientes, correspondenciasDe, reservas, meuPerfil, contratosVencendoDe, notificacaoPrefs, aplicarSessaoUsuario, hydrateFromDb, hydrateOperacional, estoqueBaixoDe, syncErrors } = store;
   const [page, setPage] = useState("dash");
   const [finTab, setFinTab] = useState("visao");
   const [mobOpen, setMobOpen] = useState(false);
@@ -274,6 +277,9 @@ export default function App() {
   const correspNovas = correspondenciasDe(activeUnit).filter((c) => c.status === "aguardando").length;
   const contratosRenovar = contratosVencendoDe(activeUnit).length;
   const estoqueBaixo = estoqueBaixoDe(activeUnit).length;
+  // Contador da Central de Pendências (só quem tem a tela no menu precisa dele).
+  const pendenciasAbertas = perfil !== "cliente" && (!allowed || allowed.includes("pendencias"))
+    ? pendenciasDaUnidade(store, activeUnit, podeAcao(perfil, "financeiro", "ver") || perfil === "franqueador").resumo.abertas : 0;
   // A coluna "Push" das preferências da equipe controla os contadores no app.
   const pushOn = (ev) => notificacaoPrefs?.[`${ev}.push`] !== false;
 
@@ -283,6 +289,7 @@ export default function App() {
     if (item.page === "reservas") return pushOn("reserva") ? reservasNovas : 0;
     if (item.page === "corresp") return pushOn("corresp") ? correspNovas : 0;
     if (item.page === "estoque") return estoqueBaixo;
+    if (item.page === "pendencias") return pendenciasAbertas;
     return item.badge || 0;
   };
 

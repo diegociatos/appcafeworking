@@ -1,12 +1,12 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { CheckCircle2, ChevronDown, ChevronUp, ArrowRight, Search } from "lucide-react";
 import { Card, Badge, Btn, PageHead, Empty } from "../components/ui.jsx";
 import { C, serif, fmt, inp } from "../lib/theme.js";
 import { useStore } from "../lib/store.jsx";
-import { hojeSP } from "../lib/financeiro.js";
+import { pendenciasDaUnidade } from "../lib/pendenciasStore.js";
 import { podeAcao } from "../lib/permissoes.js";
 import {
-  AREAS, PRIORIDADES, STATUS_TRABALHO, montarPendencias, aplicarTrabalho, ordenarFila, resumoPendencias,
+  AREAS, PRIORIDADES, STATUS_TRABALHO, ordenarFila,
 } from "../lib/pendencias.js";
 
 const COR_PRIORIDADE = { alta: C.red, media: C.amber, baixa: C.blue };
@@ -27,28 +27,10 @@ export default function CentralPendencias({ go, setFinTab }) {
   const [statusFiltro, setStatusFiltro] = useState("fila");
   const [busca, setBusca] = useState("");
   const [aberto, setAberto] = useState(null);
-  const hoje = hojeSP();
 
   const veFinanceiro = podeAcao(perfil, "financeiro", "ver") || perfil === "franqueador";
 
-  const todas = useMemo(() => {
-    const clientes = (store.clientes || []).filter((c) => c.unidadeId === activeUnit);
-    const nomeCliente = (l) => l.clienteNome || clientes.find((c) => c.id === l.clienteId)?.nome || "";
-    const fimDoContrato = (c) => ({ comp: store.compFimContrato(c), ano: store.anoFimContrato(c), mes: store.mesFimContrato(c) });
-    const base = montarPendencias({
-      lancamentos: veFinanceiro ? store.lancamentosDe(activeUnit) : [],
-      contratos: veFinanceiro ? store.contratosDe(activeUnit) : [],
-      leads: (store.leads || []).filter((l) => l.unidadeId === activeUnit),
-      correspondencias: store.correspondenciasDe(activeUnit),
-      reservas: (store.reservas || []).filter((r) => r.unidadeId === activeUnit),
-      estoque: store.estoqueDe(activeUnit),
-      nomeCliente, fimDoContrato,
-    }, hoje);
-    return aplicarTrabalho(base, store.pendenciasTrabDe(activeUnit), hoje);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeUnit, veFinanceiro, store.lancamentos, store.contratos, store.leads, store.correspondencias, store.reservas, store.estoque, store.clientes, store.pendenciasTrab]);
-
-  const resumo = resumoPendencias(todas);
+  const { todas, resumo } = pendenciasDaUnidade(store, activeUnit, veFinanceiro);
   const visiveis = ordenarFila(todas.filter((p) => {
     if (area !== "todas" && p.area !== area) return false;
     if (prioridade !== "todas" && p.prioridade !== prioridade) return false;
