@@ -93,3 +93,14 @@ export function inadimplencia(itensVencidos = []) {
     total: arred2(total),
   };
 }
+
+/**
+ * Números de uma unidade, calculados dos dados (nunca de campo gravado no cadastro).
+ * Cliente ativo = da unidade e não inativo. Receita do mês = entradas pagas por
+ * competência (mesma regra do Painel Executivo).
+ */
+export function resumoDaUnidade(unidadeId, { clientes = [], lancamentos = [], ano, mes } = {}) {
+  const membros = clientes.filter((c) => c.unidadeId === unidadeId && c.status !== "inativo").length;
+  const receitaMes = movimentoDoPeriodo(lancamentos.filter((l) => l.unidadeId === unidadeId), { ano, mes, regime: "competencia" }).entradas;
+  return { membros, receitaMes };
+}

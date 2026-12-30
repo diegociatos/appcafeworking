@@ -82,7 +82,6 @@ export const FIN_GRUPOS = [
   { titulo: "Movimento", itens: [
     { id: "visao", label: "Visão Geral", icon: BarChart3 },
     { id: "faturamento", label: "Faturamento CafeWorking", icon: Receipt },
-    { id: "pendencias", label: "Pendências", icon: AlertCircle },
     { id: "extrato", label: "Fluxo de Caixa", icon: Wallet },
     { id: "transferencias", label: "Transferências", icon: ArrowLeftRight },
     { id: "conciliacao", label: "Conciliação bancária", icon: ListChecks },
