@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useMemo } from "react";
 import {
   LayoutDashboard, KanbanSquare, Building2, CalendarDays, Mail, Coffee,
   Users, Wallet, Mic2, MessageSquare, UserCircle, Settings,
-  Search, Bell, Menu, X, ChevronDown, Check, Store, Eye, LogOut, ShieldCheck, Package, Home, FileText, Barcode, Boxes, Landmark, Tags, DoorOpen, ScrollText, ChefHat, Briefcase, Handshake, Printer, BarChart3,
+  Search, Bell, Menu, X, ChevronDown, Check, Store, Eye, LogOut, ShieldCheck, Package, Home, FileText, Barcode, Boxes, Landmark, Tags, DoorOpen, ScrollText, ChefHat, Briefcase, Handshake, Printer, BarChart3, PanelLeftClose, PanelLeftOpen,
 } from "lucide-react";
 import { C, sans, serif, fmt, shadow } from "./lib/theme.js";
 import { useStore, PERFIS } from "./lib/store.jsx";
@@ -126,6 +126,16 @@ export default function App() {
   const [page, setPage] = useState("dash");
   const [finTab, setFinTab] = useState("visao");
   const [mobOpen, setMobOpen] = useState(false);
+  // Menu lateral recolhível (só ícones). Só vale em tela larga; no celular o menu é a gaveta de sempre.
+  const [recolhido, setRecolhido] = useState(() => { try { return localStorage.getItem("cw_menu_recolhido") === "1"; } catch { return false; } });
+  const [telaLarga, setTelaLarga] = useState(() => typeof window === "undefined" || window.innerWidth > 1050);
+  useEffect(() => {
+    const aoRedimensionar = () => setTelaLarga(window.innerWidth > 1050);
+    window.addEventListener("resize", aoRedimensionar);
+    return () => window.removeEventListener("resize", aoRedimensionar);
+  }, []);
+  const alternarMenu = () => setRecolhido((v) => { const novo = !v; try { localStorage.setItem("cw_menu_recolhido", novo ? "1" : "0"); } catch { /* sem storage */ } return novo; });
+  const rec = recolhido && telaLarga;
   const [session, setSession] = useState(getSession());
   useEffect(() => onAuthChange(setSession), []);
   // Tela pedida pela URL (?p=faturas, link de e-mail). Guardada até o perfil do
@@ -310,6 +320,8 @@ export default function App() {
           .cw-search-wrap { display: none !important; }
           .cw-content { padding: 18px !important; }
         }
+        .cw-recolher { display: flex; }
+        @media (max-width: 1050px) { .cw-recolher { display: none !important; } }
         .cw-nav-btn:hover { background: ${C.cream2}; }
         .cw-nav-btn.active:hover { background: ${C.cafe}; }
       `}</style>
@@ -318,10 +330,10 @@ export default function App() {
       <aside
         className={`cw-sidebar ${mobOpen ? "open" : ""}`}
         style={{
-          width: 244,
+          width: rec ? 68 : 244,
           background: "#fff",
           borderRight: `1px solid ${C.border2}`,
-          padding: "16px 12px",
+          padding: rec ? "16px 8px" : "16px 12px",
           display: "flex",
           flexDirection: "column",
           position: "sticky",
@@ -332,14 +344,23 @@ export default function App() {
           left: 0,
         }}
       >
-        <div style={{ padding: "2px 6px 14px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <Logo size={32} />
+        <div style={{ padding: "2px 6px 14px", display: "flex", flexDirection: rec ? "column" : "row", gap: rec ? 10 : 0, justifyContent: "space-between", alignItems: "center" }}>
+          <Logo size={32} showText={!rec} />
           <button
             onClick={() => setMobOpen(false)}
             style={{ display: "none", color: C.text3 }}
             className="cw-mob-close"
           >
             <X size={20} />
+          </button>
+          <button
+            onClick={alternarMenu}
+            title={rec ? "Expandir menu" : "Recolher menu"}
+            aria-label={rec ? "Expandir menu" : "Recolher menu"}
+            className="cw-btn cw-recolher"
+            style={{ color: C.text3, padding: 6 }}
+          >
+            {rec ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
           </button>
         </div>
 
@@ -365,6 +386,7 @@ export default function App() {
               grupos={montarMenuLateral(navGrupos, FIN_GRUPOS.flatMap((g) => g.itens), { ehParceira: unidadeEhParceira(activeUnit) })}
               pageId={pageId}
               finTab={finTab}
+              recolhido={rec}
               badgeDe={badgeDoItem}
               onAbrir={(item) => {
                 if (item.finTab) setFinTab(item.finTab);
@@ -379,6 +401,8 @@ export default function App() {
           {(ehFranqueador || perfil === "master") && (
             <button
               onClick={() => setPage("config")}
+              title="Configurações"
+              aria-label="Configurações"
               className={`cw-nav-btn ${pageId === "config" ? "active" : ""}`}
               style={{
                 display: "flex",
@@ -393,7 +417,7 @@ export default function App() {
                 fontWeight: 500,
               }}
             >
-              <Settings size={17} style={{ opacity: pageId === "config" ? 1 : 0.8 }} /> Configurações
+              <Settings size={17} style={{ opacity: pageId === "config" ? 1 : 0.8 }} /> {!rec && "Configurações"}
             </button>
           )}
           {(() => {
@@ -446,11 +470,13 @@ export default function App() {
                     {footNome.charAt(0)}
                   </div>
                 )}
+                {!rec && (
                 <div style={{ fontSize: 13, minWidth: 0, flex: 1 }}>
                   <div style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{footNome}</div>
                   <div style={{ color: C.text3, fontSize: 12 }}>{footPapel}</div>
                 </div>
-                {supabaseConfigured && session && (
+                )}
+                {!rec && supabaseConfigured && session && (
                   <button
                     onClick={(e) => { e.stopPropagation(); signOut(); }}
                     title="Sair"

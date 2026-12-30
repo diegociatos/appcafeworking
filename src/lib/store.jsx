@@ -30,6 +30,7 @@ import { legacyReservaToDateRange, dateRangeToLegacy, temConflito, TZ } from "./
 import { reservasApi } from "./reservasApi.js";
 import { notificacoesApi } from "./notificacoesApi.js";
 import { mapCobrancaDb } from "./recebimentosOnline.js";
+import { ENTIDADES, podeGravarEntidade } from "./permissoes.js";
 import {
   PERFIS, SECOES, gerarDadosBoleto,
   seedUnidades, seedFranqueados, seedUsuarios, seedContas, seedLancamentos,
@@ -140,8 +141,11 @@ export function StoreProvider({ children }) {
         else _markSyncErr(entity, id, unidadeId, erro);
       });
   };
+  // O papel só grava o que o banco aceita (matriz em permissoes.js). Sem isto, a recepção
+  // tentaria regravar configurações da gestão e o app ficaria repetindo e acusando erro.
+  const _podeGravar = (entity, doc) => perfilRef.current !== "cliente" && (!ENTIDADES[entity] || podeGravarEntidade(perfilRef.current, entity, doc));
   const _agendarPut = (entity, unidadeId, id, item) => {
-    if (perfilRef.current === "cliente") return;
+    if (perfilRef.current === "cliente" || !_podeGravar(entity, item)) return;
     const k = _syncKey(entity, id);
     const ant = syncTimersRef.current.get(k);
     if (ant) clearTimeout(ant.t);
@@ -198,6 +202,7 @@ export function StoreProvider({ children }) {
     // Removidos: cancela write pendente e apaga imediatamente (com retry).
     for (const [id, v] of prev) if (!cur.has(id)) {
       _cancelarPut(entity, id);
+      if (!_podeGravar(entity, null)) continue;
       _comBackoff(() => delAppState(entity, v.unidadeId, id), entity, v.unidadeId, id);
     }
     syncedRef.current[entity] = cur;
@@ -233,7 +238,7 @@ export function StoreProvider({ children }) {
   // Grava IMEDIATAMENTE (sem debounce) — docs globais mudam pouco e não podem
   // se perder por corrida de F5. _comBackoff já traz retry/backoff.
   const _gravarDocGlobal = (entity, doc) => {
-    if (!REAL || !docsGlobaisHidratadosRef.current || !unidadeRealAtiva()) return;
+    if (!REAL || !docsGlobaisHidratadosRef.current || !unidadeRealAtiva() || !_podeGravar(entity, doc)) return;
     _comBackoff(() => putAppState(entity, activeUnit, "geral", doc), entity, activeUnit, "geral");
   };
   useEffect(() => { _gravarDocGlobal("planoContas", { itens: categorias }); }, [categorias, activeUnit]); // eslint-disable-line react-hooks/exhaustive-deps
