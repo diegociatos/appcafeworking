@@ -3,7 +3,8 @@ import { BarChart3, ArrowUpRight, ArrowDownRight, AlertTriangle, Wallet } from "
 import { Card, PageHead, Empty } from "../components/ui.jsx";
 import { C, serif, fmt, inp } from "../lib/theme.js";
 import { useStore } from "../lib/store.jsx";
-import { resumoRecebiveis, hojeSP, dataCaixa, ehNaoComercial, vencimentosAte } from "../lib/financeiro.js";
+import { resumoRecebiveis, hojeSP, vencimentosAte } from "../lib/financeiro.js";
+import { movimentoDoPeriodo } from "../lib/indicadores.js";
 
 const MESES = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
 
@@ -19,15 +20,16 @@ export default function ControladoriaGrupo() {
   const anoSel = y, mesSel = (m || 1) - 1;
 
   const sinal = (l) => (l.tipo === "entrada" ? 1 : -1);
-  const noMesCaixa = (l) => { const c = dataCaixa(l); return c && c.ano === anoSel && c.mes === mesSel; };
 
   const linhas = unidadesVisiveis.map((u) => {
     const lanc = lancamentosDe(u.id);
     const contas = contasDe(u.id);
     const pagos = lanc.filter((l) => l.status === "pago");
     const saldo = contas.reduce((s, c) => s + (c.saldo || 0), 0) + pagos.reduce((s, l) => s + sinal(l) * (l.valor || 0), 0);
-    const recebido = pagos.filter((l) => l.tipo === "entrada" && !ehNaoComercial(l) && noMesCaixa(l)).reduce((s, l) => s + l.valor, 0);
-    const pago = pagos.filter((l) => l.tipo === "saida" && !ehNaoComercial(l) && noMesCaixa(l)).reduce((s, l) => s + l.valor, 0);
+    // Regime de CAIXA (dia do pagamento), pela fonte unica de indicadores.
+    const mov = movimentoDoPeriodo(lanc, { ano: anoSel, mes: mesSel, regime: "caixa" });
+    const recebido = mov.entradas;
+    const pago = mov.saidas;
     const resumo = resumoRecebiveis(lanc, hoje);
     const aReceber = resumo.vencido.total + resumo.a_vencer.total;
     const vencido = resumo.vencido.total;
@@ -60,8 +62,8 @@ export default function ControladoriaGrupo() {
         <>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))", gap: 12, marginBottom: 14 }}>
             <KPI titulo="Saldo em caixa (grupo)" valor={tot.saldo} />
-            <KPI titulo={`Recebido em ${MESES[mesSel]}`} valor={tot.recebido} cor={C.green} />
-            <KPI titulo={`Resultado de ${MESES[mesSel]}`} valor={tot.resultado} cor={tot.resultado >= 0 ? C.teal : C.red} sub={`pago ${fmt(tot.pago)}`} />
+            <KPI titulo={`Recebido em ${MESES[mesSel]} (caixa)`} valor={tot.recebido} cor={C.green} />
+            <KPI titulo={`Resultado de ${MESES[mesSel]} (caixa)`} valor={tot.resultado} cor={tot.resultado >= 0 ? C.teal : C.red} sub={`pago ${fmt(tot.pago)}`} />
             <KPI titulo="A receber (carteira)" valor={tot.aReceber} sub={`vencido ${fmt(tot.vencido)}`} />
           </div>
 

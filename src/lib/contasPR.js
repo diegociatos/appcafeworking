@@ -1,5 +1,5 @@
 // Contas a Pagar e a Receber — regras puras da lista e das parcelas.
-import { vencimentoReal, dataValidaCompleta, hojeSP } from "./financeiro.js";
+import { vencimentoReal, dataValidaCompleta, hojeSP, ehReservaPendente } from "./financeiro.js";
 import { anoDoLancamento } from "./dateUtils.js";
 
 const p2 = (n) => String(n).padStart(2, "0");
@@ -23,6 +23,8 @@ export function linhasDeContas(lancamentos = [], filtros = {}, hoje = hojeSP()) 
   const out = [];
   for (const l of lancamentos) {
     if (l?.tipo !== tipo || l?.status !== "previsto") continue;
+    // Reserva avulsa nao paga e horario segurado, nao titulo: fica na agenda (mesma regra da Inadimplencia).
+    if (tipo === "entrada" && ehReservaPendente(l)) continue;
     const v = vencimentoReal(l);
     let sit = "sem_data";
     if (v) sit = v.chave < hoje.chave ? "vencida" : v.chave === hoje.chave ? "hoje" : "a_vencer";
