@@ -100,6 +100,8 @@ export function StoreProvider({ children }) {
   const [recibos, setRecibos] = useState(seedOr([]));
   // Central de Pendências: o que a equipe registrou à mão (status, responsável, prazo, nota) por pendência.
   const [pendenciasTrab, setPendenciasTrab] = useState(seedOr([]));
+  // Extrato bancário importado (OFX/CSV) para conciliação; só a gestão lê e grava (permissoes.js).
+  const [extratoBancario, setExtratoBancario] = useState(seedOr([]));
   const [fornecedores, setFornecedores] = useState([]);
   const [creditLedger, setCreditLedger] = useState(seedOr([]));
   const [reservas, setReservas] = useState(seedOr(RESERVAS_INIT));
@@ -224,6 +226,7 @@ export function StoreProvider({ children }) {
   useSync("planos", planos);
   useSync("recibos", recibos);
   useSync("pendenciasTrab", pendenciasTrab);
+  useSync("extratoBancario", extratoBancario);
   useSync("fornecedores", fornecedores);
   // creditLedger NÃO usa app_state: em produção a fonte da verdade é a tabela
   // relacional creditos_ledger (Fase 2 — consumo gravado server-side). Em demo
@@ -1073,6 +1076,31 @@ export function StoreProvider({ children }) {
   // Recibos — comprovante simples (quando não se emite nota fiscal) ----------
   const recibosDe = (unidadeId) => recibos.filter((r) => r.unidadeId === unidadeId);
   const pendenciasTrabDe = (unidadeId) => pendenciasTrab.filter((p) => p.unidadeId === unidadeId);
+  // --- Extrato bancário importado -------------------------------------------
+  const extratoDe = (unidadeId) => extratoBancario.filter((m) => m.unidadeId === unidadeId);
+  const importarExtrato = (movimentos) => setExtratoBancario((ms) => [...ms, ...movimentos]);
+  const _autorExtrato = () => meuPerfil?.nome || perfil || "equipe";
+  const _registro = (m, acao) => ({ historico: [...(m.historico || []), { em: new Date().toISOString(), por: _autorExtrato(), acao }] });
+  // Confere o movimento com o lançamento: marca os dois lados. Nada de baixa nem de valor alterado.
+  const conciliarMovimento = (movId, lancId) => {
+    const m = extratoBancario.find((x) => x.id === movId);
+    if (!m || m.estado === "conciliado" || !lancId) return false;
+    if (extratoBancario.some((x) => x.estado === "conciliado" && x.lancamentoId === lancId)) return false; // lançamento já usado
+    const hoje = new Date().toISOString().slice(0, 10);
+    setExtratoBancario((ms) => ms.map((x) => (x.id === movId ? { ...x, estado: "conciliado", lancamentoId: lancId, conciliadoEm: new Date().toISOString(), conciliadoPor: _autorExtrato(), ..._registro(x, `conciliado com o lançamento ${lancId}`) } : x)));
+    updateLancamento(lancId, { conferidoExtrato: true, conferidoExtratoEm: hoje, conferidoExtratoMov: movId });
+    return true;
+  };
+  // Desfaz: o movimento volta a pendente e o lançamento deixa de constar como conferido.
+  const desfazerConciliacaoMovimento = (movId) => {
+    const m = extratoBancario.find((x) => x.id === movId);
+    if (!m || m.estado !== "conciliado") return false;
+    if (m.lancamentoId) updateLancamento(m.lancamentoId, { conferidoExtrato: false, conferidoExtratoEm: null, conferidoExtratoMov: null });
+    setExtratoBancario((ms) => ms.map((x) => (x.id === movId ? { ...x, estado: "pendente", lancamentoId: null, conciliadoEm: null, conciliadoPor: null, ..._registro(x, "conciliação desfeita") } : x)));
+    return true;
+  };
+  const ignorarMovimento = (movId, motivo) => setExtratoBancario((ms) => ms.map((x) => (x.id === movId && x.estado === "pendente" ? { ...x, estado: "ignorado", motivoIgnorado: motivo || "", ..._registro(x, `ignorado${motivo ? `: ${motivo}` : ""}`) } : x)));
+  const reabrirMovimento = (movId) => setExtratoBancario((ms) => ms.map((x) => (x.id === movId && x.estado === "ignorado" ? { ...x, estado: "pendente", motivoIgnorado: "", ..._registro(x, "reaberto") } : x)));
   // Upsert do trabalho de UMA pendência (a chave é estável: ver pendencias.js).
   const salvarPendenciaTrab = (unidadeId, chave, patch) => setPendenciasTrab((ps) => {
     const id = `${unidadeId}:${chave}`;
@@ -1666,7 +1694,7 @@ export function StoreProvider({ children }) {
       apply("patrimonio", setPatrimonio); apply("contratos", setContratos);
       apply("correspondencias", setCorrespondencias); apply("pedidos", setPedidos);
       apply("leads", setLeads); apply("eventos", setEventos);
-      apply("planos", setPlanos); apply("recibos", setRecibos); apply("pendenciasTrab", setPendenciasTrab);
+      apply("planos", setPlanos); apply("recibos", setRecibos); apply("pendenciasTrab", setPendenciasTrab); apply("extratoBancario", setExtratoBancario);
       apply("fornecedores", setFornecedores);
       // Docs globais (doc único) — carrega UMA VEZ por carregamento de página.
       // Re-hidratações (refresh de sessão) NÃO recarregam, para não sobrescrever
@@ -1788,6 +1816,7 @@ export function StoreProvider({ children }) {
       cobrancas, cobrancasDe,
       planos, planosDe, addPlano, updatePlano, removePlano, contaDaUnidade, unidadeEhParceira,
       recibos, recibosDe, emitirRecibo, removeRecibo, pendenciasTrab, pendenciasTrabDe, salvarPendenciaTrab,
+      extratoBancario, extratoDe, importarExtrato, conciliarMovimento, desfazerConciliacaoMovimento, ignorarMovimento, reabrirMovimento,
       creditLedger, CREDITO_TIPOS, ledgerDe, saldoCreditos, saldosCliente, concederCreditosPlano, consumirCredito, ajustarCredito, lancarHorasSalaMes,
       configVenda, setConfigVenda,
       syncErrors,
@@ -1796,7 +1825,7 @@ export function StoreProvider({ children }) {
     // memorizamos o value apenas pelos ESTADOS. Incluir as funções nas deps
     // anularia o useMemo (novo objeto a cada render) — comportamento indesejado.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [unidades, franqueados, usuarios, clientes, salas, produtos, bankAccounts, boletos, contratos, estoque, patrimonio, configFiscal, notasFiscais, cobrancas, planos, recibos, pendenciasTrab, creditLedger, configVenda, syncErrors, reservas, leads, crmEtapas, crmOrigens, cobrancaTemplate, eventos, pedidos, correspondencias, contas, lancamentos, fornecedores, catalogo, categorias, activeUnit, viewAs, perfil, meuPerfil, notificacaoPrefs, notificacoesEmail]
+    [unidades, franqueados, usuarios, clientes, salas, produtos, bankAccounts, boletos, contratos, estoque, patrimonio, configFiscal, notasFiscais, cobrancas, planos, recibos, pendenciasTrab, extratoBancario, creditLedger, configVenda, syncErrors, reservas, leads, crmEtapas, crmOrigens, cobrancaTemplate, eventos, pedidos, correspondencias, contas, lancamentos, fornecedores, catalogo, categorias, activeUnit, viewAs, perfil, meuPerfil, notificacaoPrefs, notificacoesEmail]
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

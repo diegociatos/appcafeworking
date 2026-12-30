@@ -82,6 +82,7 @@ export const ENTIDADES = {
   contratos: { leitura: "gestao", escrita: "gestao" },
   contas: { leitura: "gestao", escrita: "gestao" },
   patrimonio: { leitura: "gestao", escrita: "gestao" },
+  extratoBancario: { leitura: "gestao", escrita: "gestao" }, // extrato importado para conciliação
   fornecedores: { leitura: "gestao", escrita: "gestao" }, // já protegido no banco
   // lançamentos: gestão; a recepção só os da operação (reserva, cafeteria, loja, estoque)
   lancamentos: { leitura: "gestao", escrita: "gestao", excecaoOperacao: true },
