@@ -10,6 +10,7 @@ import { enviarAnexoCorrespondencia, linkAnexoCorrespondencia, removerAnexoCorre
 import { mensagemDe } from "../lib/erros.js";
 import { urlSegura } from "../lib/html.js";
 import { prazoDaCorrespondencia } from "../lib/dateUtils.js";
+import { dadosDeRecebimento, dadosDeRetirada, historicoDaCorrespondencia } from "../lib/correspondenciaRegistro.js";
 
 const STATUS = {
   aguardando: { c: C.amber, bg: C.amberPale, l: "Aguardando retirada" },
@@ -55,7 +56,8 @@ export function abrirRegistroCorrespondencia(clienteId) { registroPendente = cli
 const ehImagem = (anexo) => anexo && ((anexo.tipo || "").startsWith("image") || /^data:image|\.(png|jpe?g|webp|gif)$/i.test(anexo.url || ""));
 
 export default function Correspondencias() {
-  const { activeUnit, unidadeAtiva, correspondenciasDe, addCorrespondencia, updateCorrespondencia, notificarCorrespondencia, removeCorrespondencia, unidadeEhParceira } = useStore();
+  const { activeUnit, unidadeAtiva, correspondenciasDe, addCorrespondencia, updateCorrespondencia, notificarCorrespondencia, removeCorrespondencia, unidadeEhParceira, meuPerfil } = useStore();
+  const [retirar, setRetirar] = useState(null); // { id, cliente, quem }
   const [avisos, setAvisos] = useState({}); // id → { status, erro, enviando }
   const notificar = async (id) => {
     setAvisos((a) => ({ ...a, [id]: { enviando: true } }));
@@ -156,7 +158,12 @@ export default function Correspondencias() {
                 <div style={{ fontFamily: serif, fontSize: 18, color: C.text, lineHeight: 1.2 }}>{c.cliente}</div>
                 <div style={{ fontSize: 13, color: C.text3, marginTop: 4 }}><b style={{ color: C.text2 }}>{c.remetente}</b> · {c.tipo}</div>
                 {c.descricao && <div style={{ fontSize: 12.5, color: C.text2, marginTop: 6, background: C.cream, borderRadius: 8, padding: "6px 9px" }}>{c.descricao}</div>}
-                <div style={{ fontSize: 12, color: C.text3, marginTop: 6 }}>Recebida {recebidaEm(c)}</div>
+                <div style={{ fontSize: 12, color: C.text3, marginTop: 6 }}>
+                  {(() => {
+                    const hist = historicoDaCorrespondencia(c, (v) => new Date(v).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }));
+                    return hist.length ? hist.map((h) => <div key={h}>{h}</div>) : `Recebida ${recebidaEm(c)}`;
+                  })()}
+                </div>
 
                 <div style={{ display: "flex", gap: 8, marginTop: 14, flexWrap: "wrap" }}>
                   <Btn variant="ghost" style={{ flex: 1, justifyContent: "center", padding: "9px 10px", fontSize: 12 }} onClick={() => setAnexoAberto(c)} disabled={!c.anexo}>
@@ -168,7 +175,7 @@ export default function Correspondencias() {
                     </Btn>
                   )}
                   {c.status !== "retirada" && (
-                    <Btn style={{ flex: 1, justifyContent: "center", padding: "9px 10px", fontSize: 12, background: C.green }} onClick={() => updateCorrespondencia(c.id, { status: "retirada", retiradaEm: new Date().toISOString() })}>
+                    <Btn style={{ flex: 1, justifyContent: "center", padding: "9px 10px", fontSize: 12, background: C.green }} onClick={() => setRetirar({ id: c.id, cliente: c.cliente, quem: c.cliente || "" })}>
                       <CheckCircle2 size={14} /> Confirmar retirada
                     </Btn>
                   )}
@@ -194,10 +201,23 @@ export default function Correspondencias() {
               // O arquivo sobe antes de gravar o registro: se o envio falhar, nada é criado.
               const id = "co" + Date.now();
               const anexo = await enviarAnexoCorrespondencia(activeUnit, id, dados.anexo);
-              addCorrespondencia(activeUnit, { ...dados, id, anexo });
+              addCorrespondencia(activeUnit, { ...dados, id, anexo, ...dadosDeRecebimento(meuPerfil?.nome) });
               setModal(false);
             }}
           />
+        </Modal>
+      )}
+
+      {retirar && (
+        <Modal title={`Confirmar retirada · ${retirar.cliente}`} onClose={() => setRetirar(null)} maxWidth={440}>
+          <Field label="Quem retirou?">
+            <input autoFocus value={retirar.quem} onChange={(e) => setRetirar({ ...retirar, quem: e.target.value })} style={inp} placeholder="Nome de quem levou a correspondência" />
+          </Field>
+          <div style={{ fontSize: 12.5, color: C.text3, marginBottom: 12 }}>Fica registrado com data, hora e o colaborador que entregou ({meuPerfil?.nome || "você"}).</div>
+          <Btn style={{ width: "100%", justifyContent: "center", background: C.green }} disabled={!retirar.quem.trim()} onClick={() => {
+            updateCorrespondencia(retirar.id, dadosDeRetirada({ retiradoPor: retirar.quem, colaborador: meuPerfil?.nome, agora: new Date().toISOString() }));
+            setRetirar(null);
+          }}>Confirmar retirada</Btn>
         </Modal>
       )}
 
