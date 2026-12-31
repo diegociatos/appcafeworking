@@ -67,3 +67,21 @@ test("CSV: BOM, cabeçalho, escape de ; e aspas", () => {
   assert.ok(csv.includes("Reserva criada;Reserva;gabriela@x.com"));
   assert.equal(csv.split("\r\n").length, 2);
 });
+
+test("alteração financeira e de contrato: ação traduzida e linhas antes → depois", () => {
+  assert.equal(rotuloAcao("lancamento.enviado_lixeira"), "Lançamento enviado para a lixeira");
+  assert.equal(rotuloAcao("contrato.excluido_definitivo"), "Contrato excluído definitivamente");
+  assert.equal(rotuloEntidade("conta_bancaria"), "Conta Bancária");
+  const detalhe = {
+    resumo: "Aluguel sala", cliente_nome: "ACME", valor: 120, registro_id: "l1",
+    mudancas: [{ campo: "valor", antes: 100, depois: 120 }, { campo: "status", antes: "previsto", depois: "pago" }, { campo: "dataPagamento", antes: null, depois: "25/12/2026" }],
+  };
+  const linhas = detalheLegivel(detalhe);
+  const por = Object.fromEntries(linhas.map((l) => [l.rotulo, l.valor]));
+  assert.equal(por["Valor"], "R$ 100,00 → R$ 120,00");               // sem linha solta repetindo o valor atual
+  assert.equal(linhas.filter((l) => l.rotulo === "Valor").length, 1);
+  assert.equal(por["Situação"], "previsto → pago");
+  assert.equal(por["Pagamento"], "— → 25/12/2026");
+  assert.ok(!linhas.some((l) => /registro|resumo/i.test(l.rotulo)));   // ids internos não aparecem
+  assert.equal(resumoLinha(detalhe), "Aluguel sala · ACME · R$ 120,00");
+});

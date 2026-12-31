@@ -10,6 +10,7 @@ import {
   cafeInclusoUsadoHoje, contaDaComanda, diaDoPedido, direitosDoCliente, hojeBRT, temCafeIncluso,
 } from "../lib/direitosPlano.js";
 import { agruparPorForma } from "../lib/pdvFechamento.js";
+import { TIPOS_DA_CAFETERIA } from "../lib/estoqueAlertas.js";
 
 // fluxo de status do pedido recebido do app
 const PROX_STATUS = { recebido: "preparo", preparo: "pronto", pronto: "entregue" };
@@ -38,7 +39,7 @@ export default function PDV() {
   const pedidosHoje = pedidosUnidade.filter((p) => diaDoPedido(p) === hoje);
   const vendasHoje = pedidosHoje.reduce((s, p) => s + (p.total || 0), 0);
   const ticketMedio = pedidosHoje.length ? vendasHoje / pedidosHoje.length : 0;
-  const baixo = estoqueBaixoDe ? estoqueBaixoDe(activeUnit) : [];
+  const baixo = estoqueBaixoDe ? estoqueBaixoDe(activeUnit, TIPOS_DA_CAFETERIA) : []; // só cafeteria: uso interno tem alerta próprio no Estoque
 
   // Cliente identificado → direitos do plano (desconto e café incluso).
   const clientesUnidade = (clientesDe ? clientesDe(unidadeAtiva?.nome) : []).filter((c) => c.status !== "inativo");

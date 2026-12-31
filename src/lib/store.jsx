@@ -16,6 +16,7 @@
 import { createContext, useContext, useMemo, useState, useRef, useEffect } from "react";
 import { UNIDADES, RESERVAS_INIT, CLIENTES, LEADS_INIT, ETAPAS_CRM, ORIGENS_INIT, EVENTOS } from "./data.js";
 import { boletosApi } from "./boletosApi.js";
+import { estoqueBaixo } from "./estoqueAlertas.js";
 import { nfseApi } from "./nfseApi.js";
 import {
   upsertConfigFiscal, insertCliente, insertClienteOuFalhar, patchCliente, patchClienteOuFalhar, deleteClienteDb,
@@ -856,8 +857,7 @@ export function StoreProvider({ children }) {
 
   // Estoque -----------------------------------------------------------------
   const estoqueDe = (unidadeId) => estoque.filter((e) => e.unidadeId === unidadeId);
-  const estoqueBaixoDe = (unidadeId) =>
-    estoque.filter((e) => e.unidadeId === unidadeId && e.quantidade <= e.estoqueMinimo);
+  const estoqueBaixoDe = (unidadeId, tipos) => estoqueBaixo(estoque, unidadeId, tipos);
   const estoqueNegativoDe = (unidadeId) => estoque.filter((e) => e.unidadeId === unidadeId && Number(e.quantidade) < 0);
   const addItemEstoque = (unidadeId, it) =>
     setEstoque((es) => [...es, { id: "es" + Date.now(), unidadeId, quantidade: 0, estoqueMinimo: 0, unidade: "un", custo: 0, ...it }]);

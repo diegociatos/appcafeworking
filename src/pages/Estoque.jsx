@@ -10,6 +10,7 @@ import { C, serif, sans, fmt, inp } from "../lib/theme.js";
 import { useStore } from "../lib/store.jsx";
 import { parseDateBR } from "../lib/dateUtils.js";
 import { listaReposicao } from "../lib/estoqueReposicao.js";
+import { grupoDoItem } from "../lib/estoqueAlertas.js";
 
 const MESES = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
 const ANO = new Date().getFullYear();
@@ -45,19 +46,21 @@ export default function Estoque() {
 
   const termo = busca.trim().toLowerCase();
   const itens = todos
-    .filter((e) => (filtro === "todos" || (e.tipo || "uso") === filtro))
+    .filter((e) => (filtro === "todos" || grupoDoItem(e) === filtro))
     .filter((e) => !termo || `${e.nome || ""} ${e.categoria || ""}`.toLowerCase().includes(termo))
     .slice()
     .sort((a, b) => String(a.nome || "").localeCompare(String(b.nome || ""), "pt-BR"));
   const valorTotal = todos.reduce((s, e) => s + e.quantidade * (e.custo || 0), 0);
   const valorLoja = todos.filter((e) => e.tipo === "revenda").reduce((s, e) => s + e.quantidade * (e.precoVenda || 0), 0);
-  const contar = (t) => todos.filter((e) => (e.tipo || "uso") === t).length;
+  const contar = (t) => todos.filter((e) => grupoDoItem(e) === t).length;
 
   const TABS = [
     { id: "todos", label: "Todos", icon: Boxes, n: todos.length },
-    { id: "insumo", label: "Cafeteria", icon: Coffee, n: contar("insumo") },
-    { id: "revenda", label: "Revenda (loja)", icon: ShoppingBag, n: contar("revenda") },
-    { id: "uso", label: "Uso interno", icon: Wrench, n: contar("uso") },
+    { id: "insumo", label: "Insumos da Cafeteria", icon: Coffee, n: contar("insumo") },
+    { id: "revenda", label: "Produtos para Revenda", icon: ShoppingBag, n: contar("revenda") },
+    { id: "limpeza", label: "Materiais de Limpeza", icon: Wrench, n: contar("limpeza") },
+    { id: "administrativo", label: "Materiais Administrativos", icon: Boxes, n: contar("administrativo") },
+    { id: "uso", label: "Uso Interno", icon: Wrench, n: contar("uso") },
   ];
 
   return (
