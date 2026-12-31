@@ -25,6 +25,9 @@ export const ACOES_ROTULO = {
   "email_ms365.conexao_iniciada": "E-mail Microsoft 365: conexão iniciada",
   "email_ms365.teste": "E-mail Microsoft 365: teste de envio",
   "email_ms365.ativar": "E-mail Microsoft 365 ativado",
+  "impressora.cadastrada": "Impressora cadastrada",
+  "impressora.alterada": "Impressora alterada",
+  "impressora.token_renovado": "Token da impressora renovado",
   "lancamento.criado": "Lançamento financeiro criado",
   "lancamento.alterado": "Lançamento financeiro alterado",
   "lancamento.enviado_lixeira": "Lançamento enviado para a lixeira",
@@ -50,12 +53,12 @@ export const CAMPOS_ROTULO = {
   valorMensal: "Valor mensal", meses: "Meses", periodicidade: "Periodicidade", plano: "Plano", planoId: "Plano", cliente: "Cliente",
   dataInicio: "Início", dataFim: "Fim", diaVencimento: "Dia do vencimento", renovadoEm: "Renovado em", bankAccountId: "Conta de recebimento",
   itens: "Itens do contrato", nome: "Nome", preco: "Preço", ativo: "Ativo", recorrencia: "Recorrência", venderNoSite: "Vender no site",
-  sobConsulta: "Sob consulta", banco: "Banco", saldo: "Saldo",
+  sobConsulta: "Sob consulta", banco: "Banco", saldo: "Saldo", nome_anterior: "Nome anterior", ativo_anterior: "Estava ativa",
 };
 
 export const ENTIDADES_ROTULO = {
   nota_fiscal: "Nota Fiscal", cliente: "Cliente", reserva: "Reserva", usuario: "Usuário", impressao_job: "Impressão",
-  plano: "Plano", conta_bancaria: "Conta Bancária",
+  plano: "Plano", conta_bancaria: "Conta Bancária", impressora: "Impressora",
   abertura: "Abertura de Empresa", integracao: "Integração", contrato: "Contrato", lancamento: "Lançamento", boleto: "Boleto",
 };
 
