@@ -13,6 +13,8 @@ import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import Login from "./pages/Login.jsx";
 import { supabaseConfigured, getSession, onAuthChange, signOut, precisaDefinirSenha, emailDaSessao } from "./lib/supabaseAuth.js";
 import { telaDaUrl, urlDaTela } from "./lib/rotas.js";
+import { buscarGlobal } from "./lib/buscaGlobal.js";
+import { podeLerEntidade } from "./lib/permissoes.js";
 import DefinirSenha from "./pages/DefinirSenha.jsx";
 import { fetchMemberships, fetchTenant, fetchAppState, fetchBoletosDb, fetchNotasDb, fetchConfigFiscalDb, fetchIsPlatformAdmin, fetchReservasDb, fetchCreditosDb, fetchCobrancasDb, fetchBankAccountsDb } from "./lib/supabaseDb.js";
 
@@ -542,7 +544,7 @@ export default function App() {
           </button>
           {/* Busca e sino são da equipe; o cliente navega pelo menu e vê os avisos no Início.
               A contabilidade parceira só tem a tela de aberturas (o servidor filtra as unidades). */}
-          {perfil !== "cliente" && perfil !== "contabilidade" && <GlobalSearch setPage={setPage} />}
+          {perfil !== "cliente" && perfil !== "contabilidade" && <GlobalSearch setPage={setPage} setFinTab={setFinTab} podeAbrir={podeAbrir} />}
           <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 12 }}>
             {/* "Ver como" é ferramenta de demonstração — escondida no login real */}
             {!autenticadoReal && <PerfilSwitcher />}
@@ -621,45 +623,26 @@ export default function App() {
   );
 }
 
-const GRUPO_META = {
-  cliente: { label: "CLIENTES", icon: Users, page: "clientes" },
-  sala: { label: "SALAS", icon: DoorOpen, page: "salas" },
-  lead: { label: "LEADS (CRM)", icon: KanbanSquare, page: "crm" },
-  pedido: { label: "PEDIDOS (PDV)", icon: Coffee, page: "pdv" },
-  unidade: { label: "UNIDADES", icon: Building2, page: "unidades" },
-};
+const GRUPO_ICONE = { cliente: Users, contrato: ScrollText, titulo: Barcode, nota: FileText, sala: DoorOpen, lead: KanbanSquare, pedido: Coffee, unidade: Building2 };
 
-// Busca global do header — agrega clientes, salas, leads, pedidos e unidades.
-function GlobalSearch({ setPage }) {
-  const { clientes, salas, leads, pedidos, unidades, setActiveUnit } = useStore();
+// Busca global do header — regras em lib/buscaGlobal.js (sem acento, CPF/CNPJ com ou sem
+// pontuação, só o que o perfil pode abrir e ler).
+function GlobalSearch({ setPage, setFinTab, podeAbrir }) {
+  const { clientes, salas, leads, pedidos, unidades, setActiveUnit, contratos, boletos, cobrancas, notasFiscais, perfil } = useStore();
   const [busca, setBusca] = useState("");
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
   const wrapRef = useRef(null);
-  const q = busca.trim().toLowerCase();
+  const q = busca.trim();
   const nomeUni = (id) => unidades.find((u) => u.id === id)?.nome || "";
 
-  const grupos = useMemo(() => {
-    if (q.length < 2) return [];
-    const inc = (v) => String(v || "").toLowerCase().includes(q);
-    const gs = [];
-    const cli = (clientes || []).filter((c) => inc(c.nome) || inc(c.cnpj) || inc(c.documento)).slice(0, 6)
-      .map((c) => ({ tipo: "cliente", id: c.id, titulo: c.nome, sub: [c.cnpj || c.documento, c.unidade || nomeUni(c.unidadeId)].filter(Boolean).join(" · "), page: "clientes", unidadeId: c.unidadeId }));
-    if (cli.length) gs.push({ tipo: "cliente", itens: cli });
-    const sal = (salas || []).filter((s) => inc(s.nome)).slice(0, 6)
-      .map((s) => ({ tipo: "sala", id: s.id, titulo: s.nome, sub: [s.tipo, nomeUni(s.unidadeId)].filter(Boolean).join(" · "), page: "salas", unidadeId: s.unidadeId }));
-    if (sal.length) gs.push({ tipo: "sala", itens: sal });
-    const led = (leads || []).filter((l) => inc(l.nome) || inc(l.empresa) || inc(l.interesse)).slice(0, 6)
-      .map((l) => ({ tipo: "lead", id: l.id, titulo: l.nome, sub: [l.empresa, l.interesse].filter(Boolean).join(" · "), page: "crm", unidadeId: l.unidadeId }));
-    if (led.length) gs.push({ tipo: "lead", itens: led });
-    const ped = (pedidos || []).filter((p) => inc(p.cliente) || (p.itens || []).some((i) => inc(i.nome))).slice(0, 6)
-      .map((p) => ({ tipo: "pedido", id: p.id, titulo: `Pedido · ${p.cliente || "balcão"}`, sub: `${(p.itens || []).reduce((s, i) => s + (i.q || 1), 0)} itens · ${fmt(p.total || 0)}`, page: "pdv", unidadeId: p.unidadeId }));
-    if (ped.length) gs.push({ tipo: "pedido", itens: ped });
-    const uni = (unidades || []).filter((u) => inc(u.nome) || inc(u.endereco)).slice(0, 6)
-      .map((u) => ({ tipo: "unidade", id: u.id, titulo: u.nome, sub: u.endereco, page: "unidades", unidadeId: u.id }));
-    if (uni.length) gs.push({ tipo: "unidade", itens: uni });
-    return gs;
-  }, [q, clientes, salas, leads, pedidos, unidades]); // eslint-disable-line
+  const grupos = useMemo(
+    () => buscarGlobal(busca, { clientes, contratos, boletos, cobrancas, notas: notasFiscais, salas, leads, pedidos, unidades }, {
+      pode: { pagina: (p) => podeAbrir(p), entidade: (e) => podeLerEntidade(perfil, e) },
+      nomeUnidade: nomeUni,
+    }),
+    [busca, clientes, contratos, boletos, cobrancas, notasFiscais, salas, leads, pedidos, unidades, perfil], // eslint-disable-line
+  );
 
   const flat = grupos.flatMap((g) => g.itens);
   const mostra = open && q.length >= 2;
@@ -675,6 +658,7 @@ function GlobalSearch({ setPage }) {
   const selecionar = (it) => {
     if (!it) return;
     if (it.unidadeId) setActiveUnit(it.unidadeId);
+    if (it.finTab) setFinTab(it.finTab);
     setPage(it.page);
     setOpen(false); setBusca("");
   };
@@ -699,7 +683,7 @@ function GlobalSearch({ setPage }) {
         onChange={(e) => { setBusca(e.target.value); setOpen(true); }}
         onFocus={() => setOpen(true)}
         onKeyDown={onKey}
-        placeholder="Buscar clientes, salas, pedidos, leads..."
+        placeholder="Buscar clientes, contratos, boletos, notas, CPF/CNPJ..."
         role="combobox"
         aria-expanded={mostra}
         aria-controls="cw-busca-lista"
@@ -716,10 +700,10 @@ function GlobalSearch({ setPage }) {
             <div style={{ fontSize: 13, color: C.text3, padding: "12px 10px", textAlign: "center" }}>Nada encontrado para “{busca.trim()}”.</div>
           ) : (
             grupos.map((g) => {
-              const meta = GRUPO_META[g.tipo];
+              const Icone = GRUPO_ICONE[g.tipo];
               return (
                 <div key={g.tipo}>
-                  <div style={{ fontSize: 11, color: C.text4, fontWeight: 600, padding: "6px 10px 4px", letterSpacing: 0.4 }}>{meta.label}</div>
+                  <div style={{ fontSize: 11, color: C.text4, fontWeight: 600, padding: "6px 10px 4px", letterSpacing: 0.4, textTransform: "uppercase" }}>{g.label}</div>
                   {g.itens.map((it) => {
                     idx++; const ix = idx; const ativo = ix === hi;
                     return (
@@ -733,7 +717,7 @@ function GlobalSearch({ setPage }) {
                         style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", padding: "9px 10px", borderRadius: 10, background: ativo ? C.cream2 : "transparent", textAlign: "left", fontFamily: sans }}
                       >
                         <span style={{ width: 30, height: 30, borderRadius: 8, background: `${C.cafe}12`, display: "grid", placeItems: "center", flexShrink: 0 }}>
-                          <meta.icon size={15} color={C.cafe} />
+                          <Icone size={15} color={C.cafe} />
                         </span>
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ fontSize: 13, fontWeight: 600, color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{it.titulo}</div>

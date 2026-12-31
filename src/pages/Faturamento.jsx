@@ -7,6 +7,9 @@ import { brDeISO } from "../lib/inadimplencia.js";
 import { montarFaturamento, filtrar, resumir, resumirNotas, contratosPrazoEncerrado, dataPelaBase } from "../lib/faturamento.js";
 import { confrontoDoMes } from "../lib/faturamentoConfronto.js";
 import ConfrontoFaturamento from "../components/ConfrontoFaturamento.jsx";
+import { Th, Paginacao } from "../components/TabelaUx.jsx";
+import { usePersistente } from "../lib/usePersistente.js";
+import { ordenar, paginar } from "../lib/tabela.js";
 import { fetchEnviosFaturamentoDb } from "../lib/supabaseDb.js";
 import { boletosApi } from "../lib/boletosApi.js";
 import { asaasApi } from "../lib/asaasApi.js";
@@ -29,6 +32,7 @@ const SITUACOES = [
   ["sem_nota", "Sem nota fiscal"], ["nota_falha", "Nota com falha"], ["nota_processando", "Nota processando"],
 ];
 
+const BASE_FRASE = { vencimento: "vencendo", emissao: "emitida", pagamento: "paga", competencia: "com competência" };
 const BASES = { vencimento: "por vencimento", emissao: "por emissão", pagamento: "por pagamento", competencia: "por competência" };
 
 const diaBR = (iso) => {
@@ -44,15 +48,31 @@ function textoPagamento(p) {
   return "Em aberto";
 }
 const NOTA = { emitida: "Emitida", processando: "Processando", falha: "Falha na emissão", sem_nota: "Sem nota" };
+// Colunas que ordenam. Pagamento ordena pela situação e, dentro dela, pelos dias de atraso.
+const COLUNAS = {
+  cliente: { valor: (t) => t.cliente },
+  valor: { valor: (t) => t.valor, tipo: "numero" },
+  vence: { valor: (t) => t.vencimento, tipo: "data" },
+  forma: { valor: (t) => t.forma },
+  email: { valor: (t) => t.email.estado },
+  pagamento: { valor: (t) => (t.pagamento.estado === "vencido" ? 1000 + t.pagamento.dias : t.pagamento.estado === "aberto" ? 500 : 0), tipo: "numero" },
+  nota: { valor: (t) => t.notaEstado },
+};
 const COR_PAGAMENTO = { pago: C.green, aberto: C.text2, vencido: C.red };
 
 export default function Faturamento({ store, activeUnit, clientes = [], lancamentos = [] }) {
   const hoje = hojeBRT();
-  const [ano, setAno] = useState(Number(hoje.slice(0, 4)));
-  const [mes, setMes] = useState(Number(hoje.slice(5, 7)) - 1);
-  const [base, setBase] = useState("vencimento");
-  const [situacao, setSituacao] = useState("todas");
-  const [busca, setBusca] = useState("");
+  // Filtros, ordem e tamanho da página ficam guardados: sair da aba e voltar não zera a tela.
+  const [filtros, setFiltros] = usePersistente("faturamento:filtros", {
+    ano: Number(hoje.slice(0, 4)), mes: Number(hoje.slice(5, 7)) - 1, base: "vencimento", situacao: "todas", busca: "",
+  });
+  const [ordem, setOrdem] = usePersistente("faturamento:ordem", { coluna: "", direcao: "asc" });
+  const [tamanho, setTamanho] = usePersistente("faturamento:tamanho", 25);
+  const [pagina, setPagina] = useState(1);
+  const { ano, mes, base, situacao, busca } = filtros;
+  const muda = (campo) => (v) => { setFiltros((f) => ({ ...f, [campo]: typeof v === "function" ? v(f[campo]) : v })); setPagina(1); };
+  const setAno = muda("ano"), setMes = muda("mes"), setBase = muda("base"), setSituacao = muda("situacao"), setBusca = muda("busca");
+  const filtrado = situacao !== "todas" || busca !== "";
   // undefined = carregando · null = não deu para consultar · [] = sem envios
   const [envios, setEnvios] = useState(undefined);
   const [ocupado, setOcupado] = useState(null);
@@ -80,7 +100,9 @@ export default function Faturamento({ store, activeUnit, clientes = [], lancamen
   // os cartões resumem o mês inteiro; a tabela ainda aplica situação e busca
   const doMes = useMemo(() => filtrar(titulos, { ano, mes, base }), [titulos, ano, mes, base]);
   const resumo = useMemo(() => resumir(doMes), [doMes]);
-  const visiveis = useMemo(() => filtrar(titulos, { ano, mes, base, situacao, busca }), [titulos, ano, mes, base, situacao, busca]);
+  const filtradosDoMes = useMemo(() => filtrar(titulos, { ano, mes, base, situacao, busca }), [titulos, ano, mes, base, situacao, busca]);
+  const visiveis = useMemo(() => ordenar(filtradosDoMes, ordem.coluna, ordem.direcao, COLUNAS), [filtradosDoMes, ordem]);
+  const pag = useMemo(() => paginar(visiveis, pagina, tamanho), [visiveis, pagina, tamanho]);
   const confronto = useMemo(() => confrontoDoMes({ contratos, titulos, ano, mes, base }), [contratos, titulos, ano, mes, base]);
   const notasResumo = useMemo(() => resumirNotas(doMes), [doMes]);
   // Contrato "ativo" que passou do prazo não gera mais parcela: o boleto que sair dele não tem onde ser baixado.
@@ -166,7 +188,6 @@ export default function Faturamento({ store, activeUnit, clientes = [], lancamen
     },
   ];
 
-  const th = { textAlign: "left", padding: "10px 12px", fontSize: 10.5, fontWeight: 700, color: C.text3, letterSpacing: 0.6, whiteSpace: "nowrap" };
   const td = { padding: "10px 12px", fontSize: 12.5, borderTop: `1px solid ${C.border2}`, verticalAlign: "top" };
   const acao = { padding: 6, display: "inline-flex", borderRadius: 7 };
 
@@ -199,6 +220,7 @@ export default function Faturamento({ store, activeUnit, clientes = [], lancamen
           <Search size={15} color={C.text3} style={{ position: "absolute", left: 11, top: "50%", transform: "translateY(-50%)" }} />
           <input aria-label="Buscar cliente" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar cliente ou CNPJ" style={{ ...inp, width: "100%", paddingLeft: 34 }} />
         </div>
+        {filtrado && <Btn variant="ghost" onClick={() => { setFiltros((f) => ({ ...f, situacao: "todas", busca: "" })); setPagina(1); }}>Limpar Filtros</Btn>}
         <Btn variant="soft" onClick={exportar} disabled={!visiveis.length}><Download size={15} /> Exportar Excel</Btn>
       </Card>
 
@@ -256,16 +278,21 @@ export default function Faturamento({ store, activeUnit, clientes = [], lancamen
 
       {!visiveis.length ? (
         <Card>
-          <Empty icon={Receipt} title="Nenhum título encontrado" sub={doMes.length ? "Ajuste a situação ou a busca para ver os outros títulos do mês." : `Não há boleto nem cobrança ${base === "emissao" ? "emitida" : "vencendo"} em ${MESES[mes].toLowerCase()} de ${ano} nesta unidade.`} />
+          <Empty icon={Receipt} title="Nenhum título encontrado" sub={doMes.length ? "Ajuste a situação ou a busca para ver os outros títulos do mês." : `Não há boleto nem cobrança ${BASE_FRASE[base]} em ${MESES[mes].toLowerCase()} de ${ano} nesta unidade.`} />
         </Card>
       ) : (
         <Card style={{ padding: 0, overflowX: "auto" }}>
           <table style={{ width: "100%", minWidth: 900, borderCollapse: "collapse" }}>
             <thead>
-              <tr>{["CLIENTE", "VALOR", "VENCE", "FORMA", "E-MAIL", "PAGAMENTO", "NOTA", "AÇÕES"].map((h) => <th key={h} style={th}>{h}</th>)}</tr>
+              <tr>
+                {[["cliente", "CLIENTE"], ["valor", "VALOR"], ["vence", "VENCE"], ["forma", "FORMA"], ["email", "E-MAIL"], ["pagamento", "PAGAMENTO"], ["nota", "NOTA"]].map(([id, h]) => (
+                  <Th key={id} id={id} ordem={ordem} onOrdem={(o) => { setOrdem(o); setPagina(1); }}>{h}</Th>
+                ))}
+                <Th>AÇÕES</Th>
+              </tr>
             </thead>
             <tbody>
-              {visiveis.map((t) => {
+              {pag.itens.map((t) => {
                 const e = EMAIL[carregando ? "indisponivel" : t.email.estado];
                 const pago = t.pagamento.estado === "pago";
                 const whats = pago ? null : linkWhats(t);
@@ -316,6 +343,7 @@ export default function Faturamento({ store, activeUnit, clientes = [], lancamen
               })}
             </tbody>
           </table>
+          <Paginacao p={pag} onPagina={setPagina} tamanho={tamanho} onTamanho={(n) => { setTamanho(n); setPagina(1); }} rotulo="títulos" />
         </Card>
       )}
     </div>
