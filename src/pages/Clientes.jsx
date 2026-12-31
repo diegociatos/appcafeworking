@@ -11,6 +11,10 @@ import { C, serif, fmt, inp } from "../lib/theme.js";
 import { useStore, PERFIS } from "../lib/store.jsx";
 import Ficha360Cliente from "../components/Ficha360Cliente.jsx";
 import { baixarCSV, hojeArquivo } from "../lib/exportarTabela.js";
+import { Paginacao } from "../components/TabelaUx.jsx";
+import { usePersistente } from "../lib/usePersistente.js";
+import { paginar } from "../lib/tabela.js";
+import { listarClientes, ORDENS_CLIENTES } from "../lib/clientesLista.js";
 import { buscarCnpj, buscarCep } from "../lib/lookup.js";
 import { textoDesde } from "../lib/unidadeNome.js";
 import { acessoClienteApi, situacaoAcesso } from "../lib/acessoClienteApi.js";
@@ -37,7 +41,13 @@ export default function Clientes({ go }) {
   const [sel, setSel] = useState(null);
   const [editar, setEditar] = useState(null); // null | {} novo | cliente em edição
   const [excluir, setExcluir] = useState(null);
-  const [busca, setBusca] = useState("");
+  // Busca, vínculo, ordem e tamanho da página ficam guardados ao navegar entre telas.
+  const [filtros, setFiltros] = usePersistente("clientes:filtros", { busca: "", vinculo: "todos", ordem: "nome_asc" });
+  const [tamanho, setTamanho] = usePersistente("clientes:tamanho", 25);
+  const [pagina, setPagina] = useState(1);
+  const { busca, vinculo, ordem } = filtros;
+  const mudaFiltro = (campo) => (v) => { setFiltros((f) => ({ ...f, [campo]: v })); setPagina(1); };
+  const setBusca = mudaFiltro("busca"), setVinculo = mudaFiltro("vinculo"), setOrdem = mudaFiltro("ordem");
   const [verDup, setVerDup] = useState(false); // abrir a lista de possíveis duplicados
 
   // Clientes provavelmente cadastrados em duplicidade (mesmo doc ou mesmo nome
@@ -98,11 +108,9 @@ export default function Clientes({ go }) {
   };
 
   const cli = clientes.find((c) => c.id === sel);
-  const termo = busca.trim().toLowerCase();
-  const lista = clientes
-    .filter((c) => !termo || `${c.nome || ""} ${c.cnpj || ""} ${c.plano || ""} ${c.vinculo === "avulso" ? "avulso" : "contrato"}`.toLowerCase().includes(termo))
-    .slice()
-    .sort((a, b) => String(a.nome || "").localeCompare(String(b.nome || ""), "pt-BR"));
+  const termo = busca.trim();
+  const lista = listarClientes(clientes, { busca: termo, vinculo, ordem });
+  const pag = paginar(lista, pagina, tamanho);
   if (cli) {
     return (
       <ClienteDetalhe
@@ -173,22 +181,32 @@ export default function Clientes({ go }) {
         </Card>
       )}
       {clientes.length > 0 && (
-        <div style={{ position: "relative", marginBottom: 14 }}>
-          <Search size={16} color={C.text4} style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", pointerEvents: "none" }} />
-          <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar cliente por nome, CNPJ ou plano…"
-            style={{ ...inp, padding: "10px 36px", fontSize: 13.5 }} />
-          {busca && (
-            <button onClick={() => setBusca("")} className="cw-btn" title="Limpar" style={{ position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)", color: C.text3, padding: 4, display: "grid", placeItems: "center" }}><X size={15} /></button>
-          )}
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: 14 }}>
+          <div style={{ position: "relative", flex: "1 1 260px" }}>
+            <Search size={16} color={C.text4} style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", pointerEvents: "none" }} />
+            <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar cliente por nome, CNPJ ou plano…" aria-label="Buscar cliente"
+              style={{ ...inp, padding: "10px 36px", fontSize: 13.5 }} />
+            {busca && (
+              <button onClick={() => setBusca("")} className="cw-btn" title="Limpar" aria-label="Limpar busca" style={{ position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)", color: C.text3, padding: 4, display: "grid", placeItems: "center" }}><X size={15} /></button>
+            )}
+          </div>
+          <select aria-label="Vínculo" value={vinculo} onChange={(e) => setVinculo(e.target.value)} style={{ ...inp, width: "auto", flex: "0 1 170px" }}>
+            <option value="todos">Todos os vínculos</option>
+            <option value="contrato">Com contrato</option>
+            <option value="avulso">Avulsos</option>
+          </select>
+          <select aria-label="Ordenar por" value={ordem} onChange={(e) => setOrdem(e.target.value)} style={{ ...inp, width: "auto", flex: "0 1 190px" }}>
+            {Object.entries(ORDENS_CLIENTES).map(([id, [rotulo]]) => <option key={id} value={id}>{rotulo}</option>)}
+          </select>
         </div>
       )}
       {clientes.length === 0 ? (
         <Card><Empty icon={Users} title="Nenhum cliente" sub="Cadastre o primeiro cliente do coworking." /></Card>
       ) : lista.length === 0 ? (
-        <Card><Empty icon={Users} title="Nada encontrado" sub={`Nenhum cliente para “${busca.trim()}”.`} /></Card>
+        <Card><Empty icon={Users} title="Nada encontrado" sub={termo ? `Nenhum cliente para “${termo}”${vinculo !== "todos" ? " neste vínculo" : ""}.` : "Nenhum cliente neste vínculo."} /></Card>
       ) : (
       <Card style={{ padding: 0, overflow: "hidden" }}>
-        {lista.map((c, i) => {
+        {pag.itens.map((c, i) => {
           const novos = correspondenciasDoCliente(correspondencias, c).filter((x) => x.status === "aguardando").length;
           const acesso = acessos ? situacaoAcesso(c, acessos) : null;
           const convite = convites[c.id];
@@ -202,7 +220,7 @@ export default function Clientes({ go }) {
                 alignItems: "center",
                 gap: 16,
                 padding: 18,
-                borderBottom: i < lista.length - 1 ? `1px solid ${C.border2}` : "none",
+                borderBottom: i < pag.itens.length - 1 ? `1px solid ${C.border2}` : "none",
                 cursor: "pointer",
               }}
             >
@@ -264,6 +282,7 @@ export default function Clientes({ go }) {
             </div>
           );
         })}
+        <Paginacao p={pag} onPagina={setPagina} tamanho={tamanho} onTamanho={(n) => { setTamanho(n); setPagina(1); }} rotulo="clientes" />
       </Card>
       )}
 
