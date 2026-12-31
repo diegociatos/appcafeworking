@@ -6,6 +6,9 @@ import { linhasDeContas, resumoContas, dataBRdeISO } from "../../lib/contasPR.js
 import { hojeSP, vencimentoReal } from "../../lib/financeiro.js";
 import { calcularEncargos, lancamentoDeEncargos } from "../../lib/encargos.js";
 import { escapeHtml } from "../../lib/espelhoNota.js";
+import { Th, Paginacao } from "../../components/TabelaUx.jsx";
+import { usePersistente } from "../../lib/usePersistente.js";
+import { ordenar, paginar } from "../../lib/tabela.js";
 
 // Contas a Pagar e a Receber: títulos em aberto, com filtro, seleção e baixa.
 
@@ -17,22 +20,36 @@ const SITUACAO = {
   sem_data: { rotulo: "Sem vencimento", cor: C.text3 },
 };
 const sel = { ...inp, width: "auto" };
+const ORDEM_SITUACAO = { vencida: 0, hoje: 1, a_vencer: 2, sem_data: 3 };
+const COLUNAS = {
+  vence: { valor: (x) => (Number.isFinite(x.chave) ? x.chave : null), tipo: "numero" },
+  descricao: { valor: (x) => x.l.descricao || x.l.categoria },
+  pessoa: { valor: (x) => x.pessoa },
+  situacao: { valor: (x) => ORDEM_SITUACAO[x.situacao], tipo: "numero" },
+  valor: { valor: (x) => x.l.valor, tipo: "numero" },
+};
 
 export default function ContasPR({ lancamentos, tipo, contas, nomes, unidadeNome, saldoPrevisto, onNova, onAbrir, onBaixar, onEditar, onExcluir }) {
   const hoje = hojeSP();
   const ehReceber = tipo === "entrada";
   const cor = ehReceber ? C.green : C.red;
-  const [busca, setBusca] = useState("");
-  const [situacao, setSituacao] = useState("todas");
-  const [periodo, setPeriodo] = useState("todas"); // "todas" | "AAAA-MM"
-  const [base, setBase] = useState("vencimento");
+  // Filtros, ordem e tamanho da página ficam guardados ao navegar entre telas (um conjunto por tipo).
+  const [filtros, setFiltros] = usePersistente(`contasPR:${tipo}:filtros`, { busca: "", situacao: "todas", periodo: "todas", base: "vencimento" }); // periodo: "todas" | "AAAA-MM"
+  const [ordem, setOrdem] = usePersistente(`contasPR:${tipo}:ordem`, null);
+  const [tamanho, setTamanho] = usePersistente("contasPR:tamanho", 25);
+  const [pagina, setPagina] = useState(1);
+  const { busca, situacao, periodo, base } = filtros;
+  const muda = (campo) => (v) => { setFiltros((f) => ({ ...f, [campo]: v })); setPagina(1); };
+  const setBusca = muda("busca"), setSituacao = muda("situacao"), setPeriodo = muda("periodo"), setBase = muda("base");
   const [marcados, setMarcados] = useState(() => new Set());
   const [baixando, setBaixando] = useState(null);
 
   const [anoP, mesP] = periodo === "todas" ? [null, null] : periodo.split("-").map(Number);
   const recorte = { tipo, busca, nomes, base, ...(anoP ? { ano: anoP, mes: mesP - 1 } : {}) };
   const doPeriodo = linhasDeContas(lancamentos, recorte, hoje);
-  const linhas = situacao === "todas" ? doPeriodo : doPeriodo.filter((x) => x.situacao === situacao);
+  const filtradas = situacao === "todas" ? doPeriodo : doPeriodo.filter((x) => x.situacao === situacao);
+  const linhas = ordem ? ordenar(filtradas, ordem.coluna, ordem.direcao, COLUNAS) : filtradas;
+  const pag = paginar(linhas, pagina, tamanho);
   const resumo = resumoContas(doPeriodo);
   const selecionadas = linhas.filter((x) => marcados.has(x.l.id));
   const somaSel = selecionadas.reduce((s, x) => s + x.l.valor, 0);
@@ -144,11 +161,16 @@ export default function ContasPR({ lancamentos, tipo, contas, nomes, unidadeNome
             <thead>
               <tr>
                 <th style={{ ...th, width: 34 }}><input type="checkbox" aria-label="Selecionar todas" checked={todasMarcadas} onChange={() => setMarcados(todasMarcadas ? new Set() : new Set(linhas.map((x) => x.l.id)))} /></th>
-                {["VENCE", "DESCRIÇÃO", pessoaRotulo.toUpperCase(), "SITUAÇÃO", "VALOR", "AÇÕES"].map((h) => <th key={h} style={{ ...th, textAlign: h === "VALOR" || h === "AÇÕES" ? "right" : "left" }}>{h}</th>)}
+                <Th id="vence" ordem={ordem} onOrdem={setOrdem}>VENCE</Th>
+                <Th id="descricao" ordem={ordem} onOrdem={setOrdem}>DESCRIÇÃO</Th>
+                <Th id="pessoa" ordem={ordem} onOrdem={setOrdem}>{pessoaRotulo.toUpperCase()}</Th>
+                <Th id="situacao" ordem={ordem} onOrdem={setOrdem}>SITUAÇÃO</Th>
+                <Th id="valor" ordem={ordem} onOrdem={setOrdem} align="right">VALOR</Th>
+                <Th align="right">AÇÕES</Th>
               </tr>
             </thead>
             <tbody>
-              {linhas.map((x) => {
+              {pag.itens.map((x) => {
                 const s = SITUACAO[x.situacao], l = x.l;
                 return (
                   <tr key={l.id} className="cw-row" onClick={() => onAbrir(l)} style={{ cursor: "pointer" }}>
@@ -176,6 +198,7 @@ export default function ContasPR({ lancamentos, tipo, contas, nomes, unidadeNome
               })}
             </tbody>
           </table>
+          <Paginacao p={pag} onPagina={setPagina} tamanho={tamanho} onTamanho={(n) => { setTamanho(n); setPagina(1); }} rotulo="títulos" />
         </Card>
       )}
 
