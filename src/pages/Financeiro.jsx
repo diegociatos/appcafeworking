@@ -15,7 +15,12 @@ import { movimentoDoPeriodo, inadimplencia } from "../lib/indicadores.js";
 import { sugerirConciliacoes } from "../lib/conciliacao.js";
 import { relatorioInconsistencias, SEVERIDADES } from "../lib/inconsistencias.js";
 import { calcularEncargos } from "../lib/encargos.js";
-import { Card, Badge, Btn, PageHead, Modal, Field, Empty, FileInput } from "../components/ui.jsx";
+import { Card, Badge, Btn, PageHead, Modal, Field, Empty, FileInput, ConfirmDialog } from "../components/ui.jsx";
+import { Paginacao } from "../components/TabelaUx.jsx";
+import { usePersistente } from "../lib/usePersistente.js";
+import { paginar } from "../lib/tabela.js";
+import { listarContratos, SITUACOES_CONTRATO, ORDENS_CONTRATO } from "../lib/contratosLista.js";
+import { baixarCSV, hojeArquivo } from "../lib/exportarTabela.js";
 import BarraCobranca from "../components/BarraCobranca.jsx";
 import ConciliacaoExtrato from "../components/ConciliacaoExtrato.jsx";
 import { C, serif, sans, fmt, fmtShort, inp } from "../lib/theme.js";
@@ -923,10 +928,22 @@ function Contratos({ store, activeUnit, clientesUnidade = [] }) {
   const renovacaoProxima = contratos
     .filter((c) => c.status === "ativo" && !venceuSet.has(c.id) && store.compFimContrato(c) > COMP_ATUAL && store.compFimContrato(c) <= COMP_ATUAL + 2)
     .sort((a, b) => store.compFimContrato(a) - store.compFimContrato(b));
-  const [buscaC, setBuscaC] = useState("");
-  const normTxt = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-  const qc = normTxt(buscaC.trim());
-  const contratosFiltrados = qc ? contratos.filter((c) => normTxt(c.cliente).includes(qc) || normTxt(c.plano).includes(qc)) : contratos;
+  // Busca, situação, ordem e tamanho da página ficam guardados ao navegar entre telas.
+  const [filtrosC, setFiltrosC] = usePersistente("contratos:filtros", { busca: "", situacao: "todos", ordem: "padrao" });
+  const [tamanhoC, setTamanhoC] = usePersistente("contratos:tamanho", 25);
+  const [paginaC, setPaginaC] = useState(1);
+  const [encerrando, setEncerrando] = useState(null);
+  const { busca: buscaC, situacao: situacaoC, ordem: ordemC } = filtrosC;
+  const mudaC = (campo) => (v) => { setFiltrosC((f) => ({ ...f, [campo]: v })); setPaginaC(1); };
+  const contratosFiltrados = listarContratos(contratos, filtrosC, { venceuIds, compFim: store.compFimContrato });
+  const pagC = paginar(contratosFiltrados, paginaC, tamanhoC);
+  const exportarContratos = () => baixarCSV(`contratos-${hojeArquivo()}`, [
+    { titulo: "Cliente", valor: (c) => c.cliente }, { titulo: "Plano", valor: (c) => c.plano },
+    { titulo: "Situação", valor: (c) => (c.status === "encerrado" ? "Encerrado" : venceuIds.has(c.id) ? "A renovar" : "Ativo") },
+    { titulo: "Periodicidade", valor: (c) => (c.periodicidade === "anual" ? "Anual" : "Mensal") },
+    { titulo: "Valor", valor: (c) => c.valorMensal, tipo: "dinheiro" }, { titulo: "Dia do vencimento", valor: (c) => c.diaVencimento },
+    { titulo: "Início", valor: (c) => compRotulo(store.compInicioContrato(c)) }, { titulo: "Fim", valor: (c) => compRotulo(store.compFimContrato(c)) },
+  ], contratosFiltrados);
 
   return (
     <>
@@ -971,18 +988,25 @@ function Contratos({ store, activeUnit, clientesUnidade = [] }) {
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 14 }}>
           <div style={{ position: "relative", display: "flex", alignItems: "center", flex: "1 1 240px", minWidth: 200 }}>
             <Search size={15} style={{ position: "absolute", left: 10, color: C.text4, pointerEvents: "none" }} />
-            <input value={buscaC} onChange={(e) => setBuscaC(e.target.value)} placeholder="Buscar contrato por cliente ou plano…" style={{ ...inp, paddingLeft: 32 }} />
+            <input value={buscaC} onChange={(e) => mudaC("busca")(e.target.value)} placeholder="Buscar contrato por cliente ou plano…" aria-label="Buscar contrato" style={{ ...inp, paddingLeft: 32 }} />
           </div>
+          <select aria-label="Situação do contrato" value={situacaoC} onChange={(e) => mudaC("situacao")(e.target.value)} style={{ ...inp, width: "auto" }}>
+            {Object.entries(SITUACOES_CONTRATO).map(([id, rot]) => <option key={id} value={id}>{rot}</option>)}
+          </select>
+          <select aria-label="Ordenar contratos por" value={ordemC} onChange={(e) => mudaC("ordem")(e.target.value)} style={{ ...inp, width: "auto" }}>
+            {Object.entries(ORDENS_CONTRATO).map(([id, [rot]]) => <option key={id} value={id}>{rot}</option>)}
+          </select>
+          <Btn variant="ghost" disabled={!contratosFiltrados.length} onClick={exportarContratos}><Download size={15} /> Exportar Excel (CSV)</Btn>
           <span style={{ fontSize: 12.5, color: C.text3, marginLeft: "auto", whiteSpace: "nowrap" }}>{contratosFiltrados.length} de {contratos.length}</span>
         </div>
       )}
       {contratos.length === 0 ? (
         <Card><Empty icon={FileSignature} title="Nenhum contrato" sub={MODO_REAL ? "Cadastre um contrato mensal para provisionar as parcelas no financeiro." : "Cadastre um contrato mensal para emitir boletos recorrentes automaticamente."} /></Card>
       ) : contratosFiltrados.length === 0 ? (
-        <Card><Empty icon={FileSignature} title="Nenhum contrato encontrado" sub="Ajuste a busca pelo cliente ou plano." /></Card>
+        <Card><Empty icon={FileSignature} title="Nenhum contrato encontrado" sub="Ajuste a busca ou a situação." /></Card>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          {contratosFiltrados.map((c) => {
+          {pagC.itens.map((c) => {
             const anualC = c.periodicidade === "anual";
             const compIni = store.compInicioContrato(c);
             const compFim = store.compFimContrato(c);
@@ -1037,15 +1061,25 @@ function Contratos({ store, activeUnit, clientesUnidade = [] }) {
                   {(venceu || encerrado) && <>
                     <Btn onClick={() => setRenovar(c)} style={{ background: C.amber }}><RefreshCw size={15} /> Renovar / atualizar valores</Btn>
                     {!encerrado && (
-                      <Btn variant="ghost" onClick={() => store.encerrarContrato(c.id)}>Encerrar</Btn>
+                      <Btn variant="ghost" onClick={() => setEncerrando(c)}>Encerrar</Btn>
                     )}
                   </>}
                 </div>
               </Card>
             );
           })}
+          <Card style={{ padding: 0 }}><Paginacao p={pagC} onPagina={setPaginaC} tamanho={tamanhoC} onTamanho={(n) => { setTamanhoC(n); setPaginaC(1); }} rotulo="contratos" /></Card>
         </div>
       )}
+
+      <ConfirmDialog
+        aberto={!!encerrando}
+        titulo="Encerrar contrato?"
+        mensagem={encerrando ? `O contrato de "${encerrando.cliente}" será encerrado e deixa de gerar novas parcelas. As cobranças já emitidas não mudam.` : ""}
+        textoConfirmar="Encerrar contrato"
+        onConfirmar={() => { store.encerrarContrato(encerrando.id); setEncerrando(null); }}
+        onCancelar={() => setEncerrando(null)}
+      />
 
       {novo && (
         <Modal title="Novo contrato recorrente" onClose={() => setNovo(false)} maxWidth={520}>

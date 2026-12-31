@@ -1,4 +1,8 @@
 import { useState } from "react";
+import { Paginacao } from "../components/TabelaUx.jsx";
+import { usePersistente } from "../lib/usePersistente.js";
+import { paginar } from "../lib/tabela.js";
+import { pontuar } from "../lib/buscaGlobal.js";
 import { CheckCircle2, ChevronDown, ChevronUp, ArrowRight, Search, Download } from "lucide-react";
 import { Card, Badge, Btn, PageHead, Empty } from "../components/ui.jsx";
 import { C, serif, fmt, inp } from "../lib/theme.js";
@@ -23,10 +27,14 @@ const FILTROS_STATUS = [
 export default function CentralPendencias({ go, setFinTab }) {
   const store = useStore();
   const { activeUnit, perfil } = store;
-  const [area, setArea] = useState("todas");
-  const [prioridade, setPrioridade] = useState("todas");
-  const [statusFiltro, setStatusFiltro] = useState("fila");
-  const [busca, setBusca] = useState("");
+  // Filtros e tamanho da página ficam guardados ao navegar entre telas.
+  const [filtros, setFiltros] = usePersistente("pendencias:filtros", { area: "todas", prioridade: "todas", statusFiltro: "fila", busca: "" });
+  const [tamanho, setTamanho] = usePersistente("pendencias:tamanho", 25);
+  const [pagina, setPagina] = useState(1);
+  const { area, prioridade, statusFiltro, busca } = filtros;
+  const muda = (campo) => (v) => { setFiltros((f) => ({ ...f, [campo]: v })); setPagina(1); };
+  const setArea = muda("area"), setPrioridade = muda("prioridade"), setBusca = muda("busca");
+  const setStatusFiltro = muda("statusFiltro");
   const [aberto, setAberto] = useState(null);
 
   const veFinanceiro = podeAcao(perfil, "financeiro", "ver") || perfil === "franqueador";
@@ -38,9 +46,10 @@ export default function CentralPendencias({ go, setFinTab }) {
     const naFila = ["aberta", "em_andamento", "atrasada"].includes(p.situacao);
     if (statusFiltro === "fila" && !naFila) return false;
     if (["atrasada", "adiada", "resolvida"].includes(statusFiltro) && p.situacao !== statusFiltro) return false;
-    const q = busca.trim().toLowerCase();
-    return !q || `${p.registro} ${p.cliente} ${p.tipo} ${p.responsavel}`.toLowerCase().includes(q);
+    const q = busca.trim();
+    return !q || pontuar(q, [p.cliente, p.tipo, p.registro, p.responsavel]) > 0;
   }));
+  const pag = paginar(visiveis, pagina, tamanho);
 
   const abrirTela = (p) => {
     if (p.destino.finTab) setFinTab?.(p.destino.finTab);
@@ -108,7 +117,7 @@ export default function CentralPendencias({ go, setFinTab }) {
           <div style={{ display: "grid", gridTemplateColumns: "84px minmax(200px,2fr) 110px 100px 100px 120px 40px", gap: 10, padding: "10px 16px", fontSize: 11.5, fontWeight: 700, color: C.text3, borderBottom: `1px solid ${C.border2}` }}>
             <span>Prioridade</span><span>Tipo e registro</span><span>Responsável</span><span>Identificada</span><span>Prazo</span><span>Status</span><span />
           </div>
-          {visiveis.map((p) => {
+          {pag.itens.map((p) => {
             const expandido = aberto === p.chave;
             return (
               <div key={p.chave} style={{ borderTop: `1px solid ${C.border2}`, borderLeft: `4px solid ${COR_PRIORIDADE[p.prioridade]}` }}>
@@ -165,6 +174,7 @@ export default function CentralPendencias({ go, setFinTab }) {
               </div>
             );
           })}
+          <Paginacao p={pag} onPagina={setPagina} tamanho={tamanho} onTamanho={(n) => { setTamanho(n); setPagina(1); }} rotulo="pendências" />
         </Card>
       )}
     </div>

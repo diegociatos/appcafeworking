@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { EmitirForm, BANCOS } from "./Boletos.jsx";
-import { CreditCard, Plus, Barcode, QrCode, Link2, CheckCircle2, Copy, ExternalLink, AlertTriangle, Wallet, KeyRound, ShieldCheck, FileText, Receipt, Search, X } from "lucide-react";
+import { CreditCard, Plus, Barcode, QrCode, Link2, CheckCircle2, Copy, ExternalLink, AlertTriangle, Wallet, KeyRound, ShieldCheck, FileText, Receipt, Search, X, Download } from "lucide-react";
 import { Card, Badge, Btn, PageHead, Modal, Field, Empty } from "../components/ui.jsx";
 import { C, serif, fmt, inp } from "../lib/theme.js";
 import { useStore } from "../lib/store.jsx";
@@ -10,6 +10,11 @@ import ReciboView from "../components/ReciboView.jsx";
 import { buscarCnpj } from "../lib/lookup.js";
 import BarraCobranca from "../components/BarraCobranca.jsx";
 import { acharParcelaAberta } from "../lib/cobrancaCentral.js";
+import { Paginacao } from "../components/TabelaUx.jsx";
+import { usePersistente } from "../lib/usePersistente.js";
+import { paginar } from "../lib/tabela.js";
+import { listarCobrancas, ORDENS_COBRANCAS } from "../lib/cobrancasLista.js";
+import { baixarCSV, hojeArquivo } from "../lib/exportarTabela.js";
 
 const STATUS = {
   pendente: { label: "Aguardando", cor: C.amber, bg: C.amberPale },
@@ -29,7 +34,7 @@ const mapCob = (c) => ({
   id: c.id, cliente: c.cliente, documento: c.cliente_documento, email: c.cliente_email,
   valor: Number(c.valor || 0), vencimento: c.vencimento,
   tipo: c.tipo, status: c.status, invoiceUrl: c.invoice_url, boletoUrl: c.boleto_url,
-  pixPayload: c.pix_payload, descricao: c.descricao,
+  pixPayload: c.pix_payload, descricao: c.descricao, teste: c.eh_teste === true,
 });
 
 export default function Cobrancas({ go, setFinTab }) {
@@ -44,9 +49,13 @@ export default function Cobrancas({ go, setFinTab }) {
   const [erroNota, setErroNota] = useState("");
   const [config, setConfig] = useState(false);
   const [recibo, setRecibo] = useState(null);
-  const [busca, setBusca] = useState("");
-  const [venDe, setVenDe] = useState("");
-  const [venAte, setVenAte] = useState("");
+  // Filtros, ordem e tamanho da página ficam guardados ao navegar entre telas.
+  const [filtros, setFiltros] = usePersistente("cobrancas:filtros", { busca: "", venDe: "", venAte: "", status: "todos", ordem: "recentes" });
+  const [tamanho, setTamanho] = usePersistente("cobrancas:tamanho", 25);
+  const [pagina, setPagina] = useState(1);
+  const { busca, venDe, venAte, status, ordem } = filtros;
+  const muda = (campo) => (v) => { setFiltros((f) => ({ ...f, [campo]: v })); setPagina(1); };
+  const setBusca = muda("busca"), setVenDe = muda("venDe"), setVenAte = muda("venAte"), setStatus = muda("status"), setOrdem = muda("ordem");
 
   useEffect(() => {
     let vivo = true;
@@ -55,28 +64,21 @@ export default function Cobrancas({ go, setFinTab }) {
     return () => { vivo = false; };
   }, [activeUnit]);
 
-  const cobrancas = lista; // já filtradas por RLS (unidades do usuário)
+  const cobrancas = lista.filter((c) => !c.teste); // já filtradas por RLS (unidades do usuário); cobrança de teste não entra nos números
   const recebido = cobrancas.filter((c) => c.status === "pago").reduce((s, c) => s + c.valor, 0);
   const aberto = cobrancas.filter((c) => c.status === "pendente").reduce((s, c) => s + c.valor, 0);
 
-  // Filtro local da tela: busca por cliente/documento/descrição + período de vencimento.
-  const normTxt = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-  const qn = normTxt(busca.trim());
-  const qd = busca.replace(/\D/g, "");
-  const cobrancasFiltradas = cobrancas.filter((c) => {
-    if (qn) {
-      const nomeOk = normTxt(c.cliente).includes(qn) || normTxt(c.descricao).includes(qn);
-      const docOk = qd && String(c.documento || "").replace(/\D/g, "").includes(qd);
-      if (!nomeOk && !docOk) return false;
-    }
-    const v = String(c.vencimento || "").slice(0, 10);
-    if (venDe && v < venDe) return false;
-    if (venAte && v > venAte) return false;
-    return true;
-  });
-  const filtroAtivo = !!(busca.trim() || venDe || venAte);
+  // Filtro local da tela: busca por cliente/documento/descrição + período de vencimento + situação, com ordem.
+  const cobrancasFiltradas = listarCobrancas(cobrancas, { busca, venDe, venAte, status, ordem });
+  const pag = paginar(cobrancasFiltradas, pagina, tamanho);
+  const filtroAtivo = !!(busca.trim() || venDe || venAte || status !== "todos");
   const totalFiltrado = cobrancasFiltradas.reduce((s, c) => s + (Number(c.valor) || 0), 0);
-  const limparFiltros = () => { setBusca(""); setVenDe(""); setVenAte(""); };
+  const limparFiltros = () => { setFiltros((f) => ({ ...f, busca: "", venDe: "", venAte: "", status: "todos" })); setPagina(1); };
+  const exportar = () => baixarCSV(`cobrancas-cartao-pix-${hojeArquivo()}`, [
+    { titulo: "Cliente", valor: (c) => c.cliente }, { titulo: "CPF/CNPJ", valor: (c) => c.documento },
+    { titulo: "Descrição", valor: (c) => c.descricao }, { titulo: "Vencimento", valor: (c) => fmtData(c.vencimento) },
+    { titulo: "Situação", valor: (c) => (STATUS[c.status] || STATUS.pendente).label }, { titulo: "Valor", valor: (c) => c.valor, tipo: "dinheiro" },
+  ], cobrancasFiltradas);
 
   return (
     <div>
@@ -115,6 +117,13 @@ export default function Cobrancas({ go, setFinTab }) {
               <Search size={15} style={{ position: "absolute", left: 10, color: C.text4, pointerEvents: "none" }} />
               <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar por cliente ou CPF/CNPJ…" style={{ ...inp, paddingLeft: 32 }} />
             </div>
+            <select aria-label="Situação" value={status} onChange={(e) => setStatus(e.target.value)} style={{ ...inp, width: "auto" }}>
+              <option value="todos">Todas as situações</option>
+              {Object.entries(STATUS).map(([id, s]) => <option key={id} value={id}>{s.label}</option>)}
+            </select>
+            <select aria-label="Ordenar por" value={ordem} onChange={(e) => setOrdem(e.target.value)} style={{ ...inp, width: "auto" }}>
+              {Object.entries(ORDENS_COBRANCAS).map(([id, [rotulo]]) => <option key={id} value={id}>{rotulo}</option>)}
+            </select>
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
               <label style={{ fontSize: 12, color: C.text3, whiteSpace: "nowrap" }}>Venc.</label>
               <input type="date" value={venDe} onChange={(e) => setVenDe(e.target.value)} aria-label="Vencimento de" style={{ ...inp, width: "auto", padding: "7px 10px" }} />
@@ -124,16 +133,17 @@ export default function Cobrancas({ go, setFinTab }) {
             {filtroAtivo && (
               <button onClick={limparFiltros} className="cw-btn" style={{ display: "flex", alignItems: "center", gap: 6, padding: "7px 12px", borderRadius: 9, fontSize: 12.5, fontWeight: 600, color: C.text3, border: `1px solid ${C.border}` }}><X size={14} /> Limpar</button>
             )}
+            <button onClick={exportar} disabled={!cobrancasFiltradas.length} className="cw-btn" style={{ display: "flex", alignItems: "center", gap: 6, padding: "7px 12px", borderRadius: 9, fontSize: 12.5, fontWeight: 600, color: C.text3, border: `1px solid ${C.border}` }}><Download size={14} /> Exportar Excel (CSV)</button>
             <span style={{ fontSize: 12.5, color: C.text3, marginLeft: "auto", whiteSpace: "nowrap" }}>{cobrancasFiltradas.length} de {cobrancas.length} · total <b style={{ color: C.text2 }}>{fmt(totalFiltrado)}</b></span>
           </div>
           {cobrancasFiltradas.length === 0 ? (
             <Card><Empty icon={CreditCard} title="Nenhuma cobrança encontrada" sub="Ajuste a busca pelo cliente ou o período de vencimento." /></Card>
           ) : (
           <Card style={{ padding: 0, overflow: "hidden" }}>
-          {cobrancasFiltradas.map((c, i) => {
+          {pag.itens.map((c, i) => {
             const st = STATUS[c.status] || STATUS.pendente;
             return (
-              <div key={c.id} onClick={() => setDetalhe(c)} style={{ display: "flex", alignItems: "center", gap: 14, padding: "13px 18px", borderBottom: i < cobrancasFiltradas.length - 1 ? `1px solid ${C.border2}` : "none", cursor: "pointer", flexWrap: "wrap" }}>
+              <div key={c.id} onClick={() => setDetalhe(c)} style={{ display: "flex", alignItems: "center", gap: 14, padding: "13px 18px", borderBottom: i < pag.itens.length - 1 ? `1px solid ${C.border2}` : "none", cursor: "pointer", flexWrap: "wrap" }}>
                 <div style={{ width: 40, height: 40, borderRadius: 10, background: C.cafePale, display: "grid", placeItems: "center", flexShrink: 0 }}><CreditCard size={19} color={C.cafe} /></div>
                 <div style={{ flex: 1, minWidth: 160 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -146,6 +156,7 @@ export default function Cobrancas({ go, setFinTab }) {
               </div>
             );
           })}
+          <Paginacao p={pag} onPagina={setPagina} tamanho={tamanho} onTamanho={(n) => { setTamanho(n); setPagina(1); }} rotulo="cobranças" />
         </Card>
           )}
         </>
