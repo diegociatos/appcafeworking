@@ -4,12 +4,18 @@ import { crmApi } from "../lib/crmApi.js";
 import { getSession } from "../lib/supabaseAuth.js";
 import {
   Plus, Instagram, Globe, MessageCircle, Search as SearchIcon,
-  Tag, Settings2, Trash2, Check, CheckCircle2,
+  Tag, Settings2, Trash2, Check, CheckCircle2, AlertTriangle, Phone, XCircle, RotateCcw, Download,
 } from "lucide-react";
 import { Card, Badge, Btn, PageHead, Modal, Field } from "../components/ui.jsx";
 import { C, serif, sans, fmt, fmtShort, inp } from "../lib/theme.js";
 import { UNIDADES } from "../lib/data.js";
 import { useStore } from "../lib/store.jsx";
+import { hojeBRT } from "../lib/direitosPlano.js";
+import { baixarCSV, hojeArquivo } from "../lib/exportarTabela.js";
+import {
+  SERVICOS, MOTIVOS_PERDA, AGRUPAMENTOS, rotuloServico, servicoDoLead, diasEntre, ultimoContatoDe,
+  registrarContato, marcarPerdido, reabrirLead, alertasDeLeads, desempenhoComercial, motivosDePerda,
+} from "../lib/crmGestao.js";
 
 const ORIGEM_ICON = {
   Instagram: Instagram,
@@ -112,11 +118,11 @@ export default function CRM({ go }) {
     const planoMatch = planos.find((p) => (l.interesse || "").toLowerCase().includes((p.nome || "").toLowerCase()) || (p.nome || "").toLowerCase().includes((l.interesse || "").toLowerCase()));
     try {
       const cli = await criarClienteConfirmado({
-        nome: l.nome, plano: planoMatch?.nome || l.interesse || "Plano", unidade: unidadeAtiva?.nome,
+        nome: l.empresa || l.nome, plano: planoMatch?.nome || l.interesse || "Plano", unidade: unidadeAtiva?.nome,
         unidadeId: activeUnit,
         tel: l.tel || "", email: l.email || "", cnpj: l.documento || "", contato: l.nome, fiscal: false,
       });
-      setLeads((ls) => ls.map((x) => (x.id === l.id ? { ...x, etapa: "fechado" } : x)));
+      setLeads((ls) => ls.map((x) => (x.id === l.id ? { ...x, etapa: "fechado", convertidoEm: new Date().toISOString(), ultimoContatoEm: new Date().toISOString() } : x)));
       setConvertido({ cliente: cli, lead: l });
     } catch (e) {
       setErroConversao({
@@ -134,6 +140,27 @@ export default function CRM({ go }) {
   const [drag, setDrag] = useState(null);
   const [busca, setBusca] = useState("");
   const [leadExcluir, setLeadExcluir] = useState(null); // lead aguardando confirmação de exclusão
+  const [perderLead, setPerderLead] = useState(null);
+  const [motivoPerda, setMotivoPerda] = useState(MOTIVOS_PERDA[0]);
+  const [agrupar, setAgrupar] = useState("servico");
+
+  // Gestão comercial: alertas, desempenho e leads perdidos (lib/crmGestao.js).
+  const hoje = hojeBRT();
+  const atendimentosDaUnidade = crm.atendimentos.filter((a) => a.unidade_id === activeUnit);
+  const comResponsavel = new Set(atendimentosDaUnidade.map((a) => a.lead_id));
+  const responsavelPorLead = Object.fromEntries(atendimentosDaUnidade.map((a) => [a.lead_id, a.responsavel_nome]));
+  const responsaveisConhecidos = crmApi.configured && !carregandoAtendimentos && !erroAtendimentos;
+  const alertas = alertasDeLeads(leads, { hoje, comResponsavel });
+  if (!responsaveisConhecidos) { alertas.total -= alertas.semResponsavel.length; alertas.semResponsavel = []; }
+  const desempenho = desempenhoComercial(leads, { agrupar, responsavelDe: (l) => responsavelPorLead[l.id] });
+  const perdidos = leads.filter((l) => l.perdido);
+  const motivosPerda = motivosDePerda(leads);
+  const exportarDesempenho = () => baixarCSV(`crm-desempenho-${agrupar}-${hojeArquivo()}`, [
+    { titulo: AGRUPAMENTOS.find((g) => g.id === agrupar)?.label || "Grupo", valor: (g) => g.chave },
+    { titulo: "Leads", valor: (g) => g.total }, { titulo: "Ganhos", valor: (g) => g.ganhos }, { titulo: "Perdidos", valor: (g) => g.perdidos },
+    { titulo: "Em aberto", valor: (g) => g.abertos }, { titulo: "Conversão (%)", valor: (g) => g.conversaoPct },
+    { titulo: "Receita conquistada", valor: (g) => g.valorGanho, tipo: "dinheiro" }, { titulo: "Pipeline ponderado", valor: (g) => g.pipeline, tipo: "dinheiro" },
+  ], desempenho);
 
   // Remove o lead do funil. Leads persistem via useSync("leads"), então o filtro
   // já grava — serve pra limpar um lead cadastrado errado (ex.: sem o valor do
@@ -146,12 +173,13 @@ export default function CRM({ go }) {
   // Busca local do funil: filtra os cards por nome, empresa, e-mail, telefone ou
   // interesse, sem mexer nos KPIs (que seguem contando todos os leads).
   const qLead = busca.trim().normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  const leadsVivos = leads.filter((l) => !l.perdido);
   const leadsExib = qLead
-    ? leads.filter((l) => `${l.nome || ""} ${l.empresa || ""} ${l.email || ""} ${l.tel || ""} ${l.interesse || ""}`.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().includes(qLead))
-    : leads;
+    ? leadsVivos.filter((l) => `${l.nome || ""} ${l.empresa || ""} ${l.email || ""} ${l.tel || ""} ${l.interesse || ""}`.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().includes(qLead))
+    : leadsVivos;
 
   const totalPipeline = leads
-    .filter((l) => l.etapa !== "fechado")
+    .filter((l) => l.etapa !== "fechado" && !l.perdido)
     .reduce((s, l) => s + (l.valor * l.prob) / 100, 0);
 
   const fechados = leads.filter((l) => l.etapa === "fechado");
@@ -229,7 +257,7 @@ export default function CRM({ go }) {
           <div style={{ fontSize: 13, color: C.text3, marginBottom: 6 }}>Pipeline ponderado</div>
           <div style={{ fontFamily: serif, fontSize: 26, color: C.cafe }}>{fmt(totalPipeline)}</div>
           <div style={{ fontSize: 12, color: C.text3, marginTop: 4 }}>
-            {leads.filter((l) => l.etapa !== "fechado").length} leads em aberto
+            {leads.filter((l) => l.etapa !== "fechado" && !l.perdido).length} leads em aberto
           </div>
         </Card>
         <Card>
@@ -252,6 +280,63 @@ export default function CRM({ go }) {
           <div style={{ fontSize: 12, color: C.text3, marginTop: 4 }}>
             {origemCampea ? `${origemCampea[1]} lead${origemCampea[1] > 1 ? "s" : ""}` : "sem leads ainda"}
           </div>
+        </Card>
+      </div>
+
+      {/* Atenção comercial e desempenho (auditoria 30/12, seção 12) */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(320px,1fr))", gap: 16, marginBottom: 20 }}>
+        <Card>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
+            <div style={{ fontSize: 15, fontWeight: 600, display: "flex", alignItems: "center", gap: 8 }}><AlertTriangle size={16} color={alertas.total ? C.amber : C.text4} /> Atenção Comercial</div>
+            <Badge color={alertas.total ? C.amber : C.green}>{alertas.total ? `${alertas.total} alerta${alertas.total > 1 ? "s" : ""}` : "Tudo em dia"}</Badge>
+          </div>
+          {alertas.total === 0 && <div style={{ fontSize: 13, color: C.text3 }}>Nenhum lead parado, sem responsável ou com proposta vencida.</div>}
+          {[
+            ["Sem responsável", alertas.semResponsavel, C.red, false, "Assuma o atendimento em “Ver atendimento”."],
+            ["Sem contato há 3 dias ou mais", alertas.semContato, C.red, true, ""],
+            ["Retorno atrasado", alertas.retornoAtrasado, C.red, true, ""],
+            ["Proposta vencida", alertas.propostaVencida, C.red, true, ""],
+            ["Proposta vence em até 3 dias", alertas.propostaVencendo, C.amber, true, ""],
+          ].filter(([, itens]) => itens.length).map(([titulo, itens, cor, comDias, dica]) => (
+            <div key={titulo} style={{ padding: "8px 0", borderTop: `1px solid ${C.border2}` }}>
+              <div style={{ fontSize: 13, fontWeight: 600, color: cor }}>{titulo} ({itens.length})</div>
+              <div style={{ fontSize: 12.5, color: C.text2, marginTop: 2 }}>
+                {itens.slice(0, 4).map((x) => `${x.lead.nome}${comDias && x.dias != null ? ` (${x.dias} d)` : ""}`).join(" · ")}{itens.length > 4 ? ` · +${itens.length - 4}` : ""}
+              </div>
+              {dica && <div style={{ fontSize: 11.5, color: C.text4, marginTop: 2 }}>{dica}</div>}
+            </div>
+          ))}
+        </Card>
+        <Card>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+            <div style={{ fontSize: 15, fontWeight: 600 }}>Desempenho Comercial</div>
+            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+              {AGRUPAMENTOS.map((g) => (
+                <button key={g.id} type="button" onClick={() => setAgrupar(g.id)} className="cw-btn" aria-pressed={agrupar === g.id}
+                  style={{ padding: "4px 10px", borderRadius: 8, fontSize: 12, fontWeight: 600, border: `1px solid ${agrupar === g.id ? C.cafe : C.border}`, background: agrupar === g.id ? C.cafe : C.white, color: agrupar === g.id ? "#fff" : C.text2 }}>{g.label}</button>
+              ))}
+              <button type="button" disabled={!desempenho.length} onClick={exportarDesempenho} className="cw-btn" title="Exportar para Excel (CSV)" aria-label="Exportar desempenho para Excel"
+                style={{ padding: "4px 8px", borderRadius: 8, border: `1px solid ${C.border}`, background: C.white, color: C.text2, opacity: desempenho.length ? 1 : 0.5 }}><Download size={14} /></button>
+            </div>
+          </div>
+          {desempenho.length === 0 ? <div style={{ fontSize: 13, color: C.text3 }}>Sem leads ainda.</div> : (
+            <div style={{ overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
+                <thead><tr style={{ color: C.text3, textAlign: "right" }}>
+                  <th style={{ textAlign: "left", padding: "4px 6px 6px 0", fontWeight: 600 }}>{AGRUPAMENTOS.find((g) => g.id === agrupar)?.label}</th>
+                  <th style={{ padding: "4px 6px", fontWeight: 600 }}>Leads</th><th style={{ padding: "4px 6px", fontWeight: 600 }}>Ganhos</th><th style={{ padding: "4px 6px", fontWeight: 600 }}>Perdidos</th><th style={{ padding: "4px 6px", fontWeight: 600 }}>Conversão</th><th style={{ padding: "4px 0 4px 6px", fontWeight: 600 }}>Receita</th>
+                </tr></thead>
+                <tbody>{desempenho.map((g) => (
+                  <tr key={g.chave} style={{ borderTop: `1px solid ${C.border2}`, textAlign: "right" }}>
+                    <td style={{ textAlign: "left", padding: "6px 6px 6px 0", color: C.text }}>{g.chave}</td>
+                    <td style={{ padding: "6px" }}>{g.total}</td><td style={{ padding: "6px", color: C.green }}>{g.ganhos}</td><td style={{ padding: "6px", color: g.perdidos ? C.red : C.text3 }}>{g.perdidos}</td>
+                    <td style={{ padding: "6px", fontWeight: 600 }}>{g.conversaoPct}%</td><td style={{ padding: "6px 0 6px 6px" }}>{fmtShort(g.valorGanho)}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+          )}
+          {motivosPerda.length > 0 && <div style={{ fontSize: 12, color: C.text3, marginTop: 10 }}>Motivos de perda: {motivosPerda.map((m) => `${m.motivo} (${m.n})`).join(" · ")}</div>}
         </Card>
       </div>
 
@@ -378,9 +463,27 @@ export default function CRM({ go }) {
                         </div>
                       </div>
                       <div style={{ fontSize: 12, color: C.text3, marginBottom: 8 }}>{l.interesse}</div>
+                      {l.etapa !== "fechado" && (() => {
+                        const ult = ultimoContatoDe(l);
+                        const dias = ult ? diasEntre(ult, hoje) : null;
+                        const prop = l.propostaValidade ? diasEntre(hoje, l.propostaValidade) : null;
+                        const retorno = l.proximoContato ? `${String(l.proximoContato).slice(8, 10)}/${String(l.proximoContato).slice(5, 7)}` : "";
+                        if (dias == null && prop == null && !retorno) return null;
+                        return (
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
+                            {dias != null && <Badge color={dias >= 3 ? C.red : C.text3}>{dias === 0 ? "Contato hoje" : `Último contato há ${dias} d`}</Badge>}
+                            {prop != null && <Badge color={prop < 0 ? C.red : prop <= 3 ? C.amber : C.teal}>{prop < 0 ? `Proposta venceu há ${-prop} d` : prop === 0 ? "Proposta vence hoje" : `Proposta vale por ${prop} d`}{l.propostaValor > 0 ? ` · ${fmtShort(l.propostaValor)}` : ""}</Badge>}
+                            {retorno && <Badge color={l.proximoContato < hoje ? C.red : C.teal}>Retornar em {retorno}</Badge>}
+                          </div>
+                        );
+                      })()}
                       <div style={{ fontSize: 11.5, color: C.text3, marginBottom: 8 }}>{carregandoAtendimentos ? 'Carregando responsável…' : atendimento ? `Atendimento: ${atendimento.responsavel_nome}` : 'Sem responsável'}</div>
                       {retorno && <div style={{ fontSize: 11.5, color: retorno.status === 'erro' || new Date(retorno.agendado_para) < new Date() ? C.red : C.teal, marginBottom: 8 }}>Retorno: {dataAtendimento(retorno.agendado_para)}{retorno.status === 'erro' ? ' · lembrete com falha' : ''}</div>}
                       <Btn variant="ghost" disabled={carregandoAtendimentos || !!erroAtendimentos} style={{ width: '100%', justifyContent: 'center', marginBottom: 8 }} onClick={() => setLeadAtendido(l)}>Ver atendimento</Btn>
+                      <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
+                        <Btn variant="ghost" style={{ flex: 1, justifyContent: "center" }} onClick={() => setLeads((ls) => ls.map((x) => (x.id === l.id ? registrarContato(x, new Date().toISOString()) : x)))}><Phone size={13} /> Registrar contato</Btn>
+                        {l.etapa !== "fechado" && <Btn variant="ghost" style={{ justifyContent: "center" }} onClick={() => { setMotivoPerda(MOTIVOS_PERDA[0]); setPerderLead(l); }}><XCircle size={13} /> Perdido</Btn>}
+                      </div>
                       <div
                         style={{
                           display: "flex",
@@ -463,6 +566,37 @@ export default function CRM({ go }) {
         💡 Arraste os cards entre as colunas para mover leads. Use o ⚙ para renomear/recolorir uma fase.
       </div>
 
+      {perdidos.length > 0 && (
+        <Card style={{ marginTop: 16 }}>
+          <details>
+            <summary style={{ cursor: "pointer", fontSize: 14, fontWeight: 600 }}>Leads perdidos ({perdidos.length})</summary>
+            <div style={{ marginTop: 10 }}>
+              {perdidos.map((l) => (
+                <div key={l.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 0", borderTop: `1px solid ${C.border2}`, flexWrap: "wrap" }}>
+                  <div style={{ flex: 1, minWidth: 180 }}>
+                    <div style={{ fontSize: 13.5, fontWeight: 600 }}>{l.nome}{l.empresa ? ` · ${l.empresa}` : ""}</div>
+                    <div style={{ fontSize: 12, color: C.text3 }}>{rotuloServico(servicoDoLead(l))} · {l.perdido.motivo}</div>
+                  </div>
+                  <Btn variant="ghost" onClick={() => setLeads((ls) => ls.map((x) => (x.id === l.id ? reabrirLead(x) : x)))}><RotateCcw size={13} /> Reabrir</Btn>
+                </div>
+              ))}
+            </div>
+          </details>
+        </Card>
+      )}
+
+      {perderLead && (
+        <Modal title={`Marcar como perdido · ${perderLead.nome}`} onClose={() => setPerderLead(null)} maxWidth={440}>
+          <Field label="Motivo da perda">
+            <select value={motivoPerda} onChange={(e) => setMotivoPerda(e.target.value)} style={inp}>
+              {MOTIVOS_PERDA.map((m) => <option key={m}>{m}</option>)}
+            </select>
+          </Field>
+          <div style={{ fontSize: 12.5, color: C.text3, marginBottom: 12 }}>O lead sai do funil, mas o histórico fica guardado em “Leads perdidos” e pode ser reaberto.</div>
+          <Btn style={{ width: "100%", justifyContent: "center" }} onClick={() => { setLeads((ls) => ls.map((x) => (x.id === perderLead.id ? marcarPerdido(x, motivoPerda, new Date().toISOString()) : x))); setPerderLead(null); }}>Marcar como perdido</Btn>
+        </Modal>
+      )}
+
       {modal && (
         <Modal title="Novo lead" onClose={() => setModal(null)} maxWidth={480}>
           <NovoLead
@@ -472,7 +606,7 @@ export default function CRM({ go }) {
             onSave={(novo) => {
               setLeads((ls) => [
                 ...ls,
-                { id: "l" + Date.now(), unidadeId: activeUnit, ...novo, desde: "Agora" },
+                { id: "l" + Date.now(), unidadeId: activeUnit, ...novo, propostaValor: novo.propostaValor === "" ? undefined : Number(novo.propostaValor), desde: "Agora", criadoEm: new Date().toISOString(), primeiroContatoEm: new Date().toISOString(), ultimoContatoEm: new Date().toISOString() },
               ]);
               setModal(null);
             }}
@@ -545,6 +679,10 @@ function NovoLead({ etapas, origens, onAddOrigem, onSave }) {
     email: "",
     origem: origens[0] || "Site",
     interesse: "",
+    servico: "",
+    proximoContato: "",
+    propostaValor: "",
+    propostaValidade: "",
     unidade: UNIDADES[0]?.nome || "",
     etapa: etapas[0]?.id || "novo",
     valor: 0,
@@ -624,6 +762,27 @@ function NovoLead({ etapas, origens, onAddOrigem, onSave }) {
       <Field label="Interesse">
         <input value={f.interesse} onChange={set("interesse")} style={inp} placeholder="Ex: Sala Privativa" />
       </Field>
+
+      <div style={row}>
+        <Field label="Serviço de interesse">
+          <select value={f.servico} onChange={set("servico")} style={inp}>
+            <option value="">Deduzir do texto acima</option>
+            {SERVICOS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+          </select>
+        </Field>
+        <Field label="Próximo contato">
+          <input type="date" value={f.proximoContato} onChange={set("proximoContato")} style={inp} />
+        </Field>
+      </div>
+
+      <div style={row}>
+        <Field label="Valor da proposta (R$)">
+          <input type="number" min="0" value={f.propostaValor} onChange={set("propostaValor")} style={inp} placeholder="Opcional" />
+        </Field>
+        <Field label="Validade da proposta">
+          <input type="date" value={f.propostaValidade} onChange={set("propostaValidade")} style={inp} />
+        </Field>
+      </div>
 
       <div style={row}>
         <Field label="Unidade">

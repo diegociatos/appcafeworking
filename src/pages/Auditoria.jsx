@@ -139,7 +139,7 @@ export default function Auditoria() {
                       <div style={{ padding: "0 18px 14px 64px", fontSize: 12.5 }}>
                         {linhas.length === 0 ? <span style={{ color: C.text4 }}>Sem detalhes registrados.</span> : (
                           <div style={{ display: "grid", gridTemplateColumns: "minmax(120px,max-content) 1fr", gap: "4px 14px" }}>
-                            {linhas.map((x) => (<span key={x.rotulo} style={{ display: "contents" }}><span style={{ color: C.text3 }}>{x.rotulo}</span><span style={{ color: C.text, wordBreak: "break-word" }}>{x.valor}</span></span>))}
+                            {linhas.map((x, n) => (<span key={`${x.rotulo}-${n}`} style={{ display: "contents" }}><span style={{ color: C.text3 }}>{x.rotulo}</span><span style={{ color: C.text, wordBreak: "break-word" }}>{x.valor}</span></span>))}
                           </div>
                         )}
                       </div>

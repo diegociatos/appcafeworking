@@ -25,10 +25,37 @@ export const ACOES_ROTULO = {
   "email_ms365.conexao_iniciada": "E-mail Microsoft 365: conexão iniciada",
   "email_ms365.teste": "E-mail Microsoft 365: teste de envio",
   "email_ms365.ativar": "E-mail Microsoft 365 ativado",
+  "lancamento.criado": "Lançamento financeiro criado",
+  "lancamento.alterado": "Lançamento financeiro alterado",
+  "lancamento.enviado_lixeira": "Lançamento enviado para a lixeira",
+  "lancamento.restaurado": "Lançamento restaurado da lixeira",
+  "lancamento.excluido_definitivo": "Lançamento excluído definitivamente",
+  "contrato.criado": "Contrato criado",
+  "contrato.alterado": "Contrato alterado",
+  "contrato.excluido_definitivo": "Contrato excluído definitivamente",
+  "plano.criado": "Plano criado",
+  "plano.alterado": "Plano alterado",
+  "plano.excluido_definitivo": "Plano excluído definitivamente",
+  "conta_bancaria.criado": "Conta bancária criada",
+  "conta_bancaria.alterado": "Conta bancária alterada",
+  "conta_bancaria.excluido_definitivo": "Conta bancária excluída definitivamente",
+};
+
+// Nome dos campos do app (lançamento, contrato, plano, conta) nos pares "antes → depois".
+export const CAMPOS_ROTULO = {
+  tipo: "Tipo", valor: "Valor", status: "Situação", data: "Data", dataVencimento: "Vencimento", dataPagamento: "Pagamento",
+  dataCompetencia: "Competência", categoria: "Categoria", subcategoria: "Subcategoria", descricao: "Descrição", contaId: "Conta",
+  clienteId: "Cliente", clienteNome: "Cliente", contratoId: "Contrato", fornecedorId: "Fornecedor", boletoId: "Boleto",
+  conciliadoCom: "Conciliado com", conciliadoEm: "Conciliado em", excluido: "Na lixeira", motivo: "Motivo",
+  valorMensal: "Valor mensal", meses: "Meses", periodicidade: "Periodicidade", plano: "Plano", planoId: "Plano", cliente: "Cliente",
+  dataInicio: "Início", dataFim: "Fim", diaVencimento: "Dia do vencimento", renovadoEm: "Renovado em", bankAccountId: "Conta de recebimento",
+  itens: "Itens do contrato", nome: "Nome", preco: "Preço", ativo: "Ativo", recorrencia: "Recorrência", venderNoSite: "Vender no site",
+  sobConsulta: "Sob consulta", banco: "Banco", saldo: "Saldo",
 };
 
 export const ENTIDADES_ROTULO = {
   nota_fiscal: "Nota Fiscal", cliente: "Cliente", reserva: "Reserva", usuario: "Usuário", impressao_job: "Impressão",
+  plano: "Plano", conta_bancaria: "Conta Bancária",
   abertura: "Abertura de Empresa", integracao: "Integração", contrato: "Contrato", lancamento: "Lançamento", boleto: "Boleto",
 };
 
@@ -73,9 +100,10 @@ const fmtDataHora = (v) => {
 };
 
 function valorLegivel(chave, v) {
+  if (v === null || v === undefined) return "—";
   if (v === true) return "Sim";
   if (v === false) return "Não";
-  if (/^(valor|saldo_apos)$/.test(chave) && Number.isFinite(Number(v))) return `R$ ${Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`;
+  if (/^(valor|saldo_apos|valorMensal|preco|saldo)$/.test(chave) && Number.isFinite(Number(v))) return `R$ ${Number(v).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`;
   if (/_at$/.test(chave)) return fmtDataHora(v);
   if (typeof v === "string" && VALORES[v]) return VALORES[v];
   if (typeof v === "object") return JSON.stringify(v);
@@ -90,8 +118,20 @@ function valorLegivel(chave, v) {
 export function detalheLegivel(detalhe, resolvedores = {}) {
   if (!detalhe || typeof detalhe !== "object" || Array.isArray(detalhe)) return [];
   const linhas = [];
+  // Campo que mudou aparece só como "antes → depois" (não repete o valor atual numa linha solta).
+  const mudou = new Set((Array.isArray(detalhe.mudancas) ? detalhe.mudancas : []).map((m) => (m && m.campo ? (CAMPOS_ROTULO[m.campo] || maiuscula(String(m.campo).replace(/_/g, " "))) : null)));
   for (const [k, v] of Object.entries(detalhe)) {
     if (v == null || v === "" || (Array.isArray(v) && !v.length)) continue;
+    if (k !== "mudancas" && mudou.has(CHAVES[k] || maiuscula(k.replace(/_/g, " ")))) continue;
+    if (k === "mudancas" && Array.isArray(v)) {
+      // Alteração de dado: uma linha por campo, "antes → depois".
+      for (const m of v) {
+        if (!m || !m.campo) continue;
+        linhas.push({ rotulo: CAMPOS_ROTULO[m.campo] || maiuscula(String(m.campo).replace(/_/g, " ")), valor: `${valorLegivel(m.campo, m.antes)} → ${valorLegivel(m.campo, m.depois)}` });
+      }
+      continue;
+    }
+    if (k === "resumo" || k === "registro_id") continue;
     if (resolvedores[k]) {
       const nome = resolvedores[k](v);
       if (nome) linhas.push({ rotulo: CHAVES[k] || maiuscula(k.replace(/_id$/, "").replace(/_/g, " ")), valor: nome });
@@ -108,6 +148,7 @@ export function resumoLinha(detalhe) {
   const d = detalhe && typeof detalhe === "object" ? detalhe : {};
   const partes = [];
   const quem = d.cliente_nome || d.tomador || d.nome || d.email || d.cliente_email || d.documento_nome;
+  if (d.resumo && d.resumo !== quem) partes.push(d.resumo);
   if (quem) partes.push(quem);
   if (d.numero) partes.push(`nº ${d.numero}`);
   if (d.valor != null && Number.isFinite(Number(d.valor))) partes.push(valorLegivel("valor", d.valor));
