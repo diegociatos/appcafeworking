@@ -3,6 +3,7 @@ import { C, serif, fmt } from "../lib/theme.js";
 import { useStore } from "../lib/store.jsx";
 import { podeLerEntidade } from "../lib/permissoes.js";
 import { fichaDoCliente } from "../lib/ficha360.js";
+import GrupoEmpresarialCliente from "./GrupoEmpresarialCliente.jsx";
 
 const COR_NIVEL = { alta: C.red, media: C.amber, baixa: C.blue };
 const MESES = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
@@ -53,6 +54,8 @@ export default function Ficha360Cliente({ cli }) {
           {alertas.map((a, i) => <Badge key={i} color={COR_NIVEL[a.nivel]}>{a.texto}</Badge>)}
         </div>
       )}
+
+      <GrupoEmpresarialCliente cli={cli} veFinanceiro={veFinanceiro} />
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gap: 12 }}>
         {veContratos && (

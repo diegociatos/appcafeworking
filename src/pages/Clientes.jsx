@@ -1,6 +1,9 @@
 import { useState, useEffect } from "react";
 import { validarEmailsCliente } from "../lib/contatosCliente.js";
 import { clientesDuplicados, canonicoDoGrupo, docDoCliente } from "../lib/clientesDuplicados.js";
+import { analisarDocumento, limparDocumento } from "../lib/documentoBr.js";
+import { acharDuplicidade, grupoDoCliente } from "../lib/clientesGrupo.js";
+import { confirmar } from "../lib/dialogos.js";
 import {
   Plus, Users, Briefcase, ChevronRight, ChevronLeft, FileText,
   Building, Mail, Phone, FileCheck, PackageCheck,
@@ -37,7 +40,7 @@ const correspondenciasDoCliente = (lista, cli) => (lista || []).filter((c) => (c
   : c.unidadeId === cli.unidadeId && !!c.cliente && semAcento(c.cliente) === semAcento(cli.nome)));
 
 export default function Clientes({ go }) {
-  const { clientes, criarClienteConfirmado, atualizarClienteConfirmado, removeCliente, unidades, planosDe, perfil, correspondencias, lancamentos } = useStore();
+  const { clientes, criarClienteConfirmado, atualizarClienteConfirmado, removeCliente, unidades, planosDe, perfil, correspondencias, lancamentos, gruposEmpresariais } = useStore();
   const [sel, setSel] = useState(null);
   const [editar, setEditar] = useState(null); // null | {} novo | cliente em edição
   const [excluir, setExcluir] = useState(null);
@@ -254,6 +257,7 @@ export default function Clientes({ go }) {
                   {c.vinculo === "avulso" ? "Avulso" : "Contrato"}
                 </Badge>
                 {c.plano && <Badge color={C.cafe}>{c.plano}</Badge>}
+                {grupoDoCliente(gruposEmpresariais, c.id) && <Badge color={C.blue}>Grupo: {grupoDoCliente(gruposEmpresariais, c.id).nome}</Badge>}
                 {c.fiscal && <Badge color={C.teal}>Endereço Fiscal</Badge>}
                 {novos > 0 && (
                   <Badge color={C.amber} bg={C.amberPale}>
@@ -288,7 +292,7 @@ export default function Clientes({ go }) {
 
       {editar && (
         <Modal title={editar.id ? "Editar cliente" : "Novo cliente"} onClose={() => setEditar(null)} maxWidth={460}>
-          <NovoClienteForm inicial={editar} unidades={unidades} planosDe={planosDe} podeGerenciarAcesso={podeConvidar} onSalvar={async (dados) => { if (editar.id) await atualizarClienteConfirmado(editar.id, dados); else await criarClienteConfirmado(dados); setEditar(null); }} />
+          <NovoClienteForm inicial={editar} clientes={clientes} unidades={unidades} planosDe={planosDe} podeGerenciarAcesso={podeConvidar} onSalvar={async (dados) => { if (editar.id) await atualizarClienteConfirmado(editar.id, dados); else await criarClienteConfirmado(dados); setEditar(null); }} />
         </Modal>
       )}
 
@@ -473,7 +477,7 @@ function CoacessoClienteSection({ clienteId, emailPrincipal }) {
   );
 }
 
-function NovoClienteForm({ inicial = {}, unidades, planosDe, podeGerenciarAcesso = false, onSalvar }) {
+function NovoClienteForm({ inicial = {}, clientes = [], unidades, planosDe, podeGerenciarAcesso = false, onSalvar }) {
   const [f, setF] = useState({
     nome: inicial.nome || "", cnpj: inicial.cnpj || "", plano: inicial.plano || "",
     vinculo: inicial.vinculo === "avulso" ? "avulso" : "contrato",
@@ -488,9 +492,23 @@ function NovoClienteForm({ inicial = {}, unidades, planosDe, podeGerenciarAcesso
   const valido = f.nome.trim();
   const [salvando, setSalvando] = useState(false);
   const [erroSalvar, setErroSalvar] = useState("");
+  const docInfo = analisarDocumento(f.cnpj);
   const salvar = async () => {
     if (!valido || salvando) return;
-    setErroSalvar(""); setSalvando(true);
+    setErroSalvar("");
+    // Documento só é exigido válido em cadastro novo ou quando o número foi alterado (cadastros antigos seguem editáveis).
+    const docMudou = limparDocumento(f.cnpj) !== limparDocumento(inicial.cnpj);
+    if (!docInfo.valido && (!inicial.id || docMudou)) { setErroSalvar(docInfo.motivo); return; }
+    const unidadeSel = unidades.find((u) => u.nome === f.unidade)?.id;
+    if (!inicial.id || docMudou || f.nome.trim() !== String(inicial.nome || "").trim()) {
+      const dup = acharDuplicidade(clientes, { id: inicial.id, unidadeId: unidadeSel, nome: f.nome, cnpj: f.cnpj });
+      if (dup.bloqueio) { setErroSalvar(`Já existe um cliente com este ${docInfo.tipo === "cpf" ? "CPF" : "CNPJ"} nesta unidade: ${dup.bloqueio.nome}. Abra o cadastro existente em vez de criar outro.`); return; }
+      if (dup.avisos.length) {
+        const linhas = dup.avisos.map((a) => `• ${a.cliente.nome} (${a.tipo === "nome" ? "mesmo nome nesta unidade" : "mesmo documento em outra unidade"})`).join("\n");
+        if (!(await confirmar(`Já existe cadastro parecido:\n${linhas}\n\nSe for outra empresa do mesmo grupo, cadastre e depois vincule ao grupo. Cadastrar mesmo assim?`, { titulo: "Possível cadastro duplicado", textoConfirmar: "Cadastrar mesmo assim" }))) return;
+      }
+    }
+    setSalvando(true);
     try {
       const contatos = validarEmailsCliente(f.email, f.emailsAdicionais);
       await onSalvar({ ...f, ...contatos, desde: inicial.desde || new Date().toISOString().slice(0, 10) });
@@ -540,6 +558,11 @@ function NovoClienteForm({ inicial = {}, unidades, planosDe, podeGerenciarAcesso
             <input value={f.cnpj} onChange={onCnpj} style={{ ...inp, flex: 1 }} placeholder="00.000.000/0001-00" inputMode="numeric" />
             <button type="button" onClick={() => buscarDoc(f.cnpj)} disabled={buscando} className="cw-btn" style={{ padding: "0 14px", borderRadius: 10, border: `1px solid ${C.border}`, background: C.cafePale, color: C.cafe, fontWeight: 600, fontSize: 12.5, whiteSpace: "nowrap", opacity: buscando ? 0.6 : 1 }}>{buscando ? "…" : "Buscar"}</button>
           </div>
+          {!docInfo.vazio && (
+            <div role={docInfo.valido ? "status" : "alert"} style={{ fontSize: 11.5, marginTop: 4, color: docInfo.valido ? C.green : C.red }}>
+              {docInfo.valido ? `${docInfo.tipo === "cpf" ? "CPF" : "CNPJ"} válido` : docInfo.motivo}
+            </div>
+          )}
         </Field>
         <Field label="Unidade">
           <select value={f.unidade} onChange={set("unidade")} style={inp}>
