@@ -68,7 +68,7 @@ test("lançamentos da operação (reserva, cafeteria, loja, estoque) a recepçã
 });
 
 test("configuração: a equipe lê, só a gestão grava", () => {
-  for (const e of ["planos", "planoContas", "configVenda", "cobrancaTemplate", "notificacaoPrefs", "metasComerciais"]) {
+  for (const e of ["planos", "planoContas", "configVenda", "cobrancaTemplate", "notificacaoPrefs", "metasComerciais", "funcionamento"]) {
     assert.equal(podeLerEntidade("recepcao", e), true, e);
     assert.equal(podeGravarEntidade("recepcao", e, {}), false, e);
     assert.equal(podeGravarEntidade("master", e, {}), true, e);

@@ -93,6 +93,7 @@ export const ENTIDADES = {
   cobrancaTemplate: { leitura: "equipe", escrita: "gestao" },
   notificacaoPrefs: { leitura: "equipe", escrita: "gestao" },
   metasComerciais: { leitura: "equipe", escrita: "gestao" }, // metas por unidade e ano
+  funcionamento: { leitura: "equipe", escrita: "gestao" }, // dias/horários abertos e fechamentos da unidade
   // operação do dia a dia: toda a equipe
   salas: { leitura: "equipe", escrita: "equipe" },
   reservas: { leitura: "equipe", escrita: "equipe" },
