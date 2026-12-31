@@ -4,7 +4,9 @@ import { Card, Badge, Btn, Empty } from "../components/ui.jsx";
 import { C, serif, fmt, inp } from "../lib/theme.js";
 import { hojeBRT } from "../lib/recebimentosOnline.js";
 import { brDeISO } from "../lib/inadimplencia.js";
-import { montarFaturamento, filtrar, resumir, contratosSemFaturamento, contratosPrazoEncerrado } from "../lib/faturamento.js";
+import { montarFaturamento, filtrar, resumir, resumirNotas, contratosPrazoEncerrado, dataPelaBase } from "../lib/faturamento.js";
+import { confrontoDoMes } from "../lib/faturamentoConfronto.js";
+import ConfrontoFaturamento from "../components/ConfrontoFaturamento.jsx";
 import { fetchEnviosFaturamentoDb } from "../lib/supabaseDb.js";
 import { boletosApi } from "../lib/boletosApi.js";
 import { asaasApi } from "../lib/asaasApi.js";
@@ -24,7 +26,10 @@ const EMAIL = {
 const SITUACOES = [
   ["todas", "Todas as situações"], ["recebido", "Recebido"], ["aberto", "Em aberto"],
   ["vencido", "Vencido"], ["nao_receberam", "Não receberam o e-mail"],
+  ["sem_nota", "Sem nota fiscal"], ["nota_falha", "Nota com falha"], ["nota_processando", "Nota processando"],
 ];
+
+const BASES = { vencimento: "por vencimento", emissao: "por emissão", pagamento: "por pagamento", competencia: "por competência" };
 
 const diaBR = (iso) => {
   if (!iso) return "";
@@ -38,6 +43,7 @@ function textoPagamento(p) {
   if (p.estado === "vencido") return p.dias > 0 ? `Vencido há ${p.dias} dia${p.dias > 1 ? "s" : ""}` : "Vencido";
   return "Em aberto";
 }
+const NOTA = { emitida: "Emitida", processando: "Processando", falha: "Falha na emissão", sem_nota: "Sem nota" };
 const COR_PAGAMENTO = { pago: C.green, aberto: C.text2, vencido: C.red };
 
 export default function Faturamento({ store, activeUnit, clientes = [], lancamentos = [] }) {
@@ -51,7 +57,6 @@ export default function Faturamento({ store, activeUnit, clientes = [], lancamen
   const [envios, setEnvios] = useState(undefined);
   const [ocupado, setOcupado] = useState(null);
   const [aviso, setAviso] = useState(null);
-  const [verContratos, setVerContratos] = useState(false);
   const [verEncerrados, setVerEncerrados] = useState(false);
 
   const carregarEnvios = useCallback(() => fetchEnviosFaturamentoDb(activeUnit), [activeUnit]);
@@ -76,14 +81,15 @@ export default function Faturamento({ store, activeUnit, clientes = [], lancamen
   const doMes = useMemo(() => filtrar(titulos, { ano, mes, base }), [titulos, ano, mes, base]);
   const resumo = useMemo(() => resumir(doMes), [doMes]);
   const visiveis = useMemo(() => filtrar(titulos, { ano, mes, base, situacao, busca }), [titulos, ano, mes, base, situacao, busca]);
-  const semFaturar = useMemo(() => contratosSemFaturamento(contratos, titulos, { ano, mes }), [contratos, titulos, ano, mes]);
+  const confronto = useMemo(() => confrontoDoMes({ contratos, titulos, ano, mes, base }), [contratos, titulos, ano, mes, base]);
+  const notasResumo = useMemo(() => resumirNotas(doMes), [doMes]);
   // Contrato "ativo" que passou do prazo não gera mais parcela: o boleto que sair dele não tem onde ser baixado.
   const prazoEncerrado = useMemo(() => contratosPrazoEncerrado(contratos, { ano, mes }), [contratos, ano, mes]);
 
   const anos = useMemo(() => {
     const s = new Set([Number(hoje.slice(0, 4)), ano]);
     for (const t of titulos) {
-      const a = Number(String(t[base]).slice(0, 4));
+      const a = Number(String(dataPelaBase(t, base)).slice(0, 4));
       if (a > 2000) s.add(a);
     }
     return [...s].sort();
@@ -132,10 +138,11 @@ export default function Faturamento({ store, activeUnit, clientes = [], lancamen
     try {
       const XLSX = await import("xlsx");
       const aoa = [
-        ["Cliente", "CPF/CNPJ", "Valor", "Vencimento", "Emissão", "Forma", "E-mail", "Situação do e-mail", "Enviado/aberto em", "Pagamento", "Nota fiscal"],
+        ["Cliente", "CPF/CNPJ", "Valor", "Vencimento", "Emissão", "Forma", "E-mail", "Situação do e-mail", "Enviado/aberto em", "Pagamento", "Nota fiscal", "Situação da nota", "Competência"],
         ...visiveis.map((t) => [
           t.cliente, t.documento, t.valor, brDeISO(t.vencimento), diaBR(t.emissao), t.forma, t.destinatario,
           EMAIL[t.email.estado].rotulo, diaBR(t.email.em), textoPagamento(t.pagamento), t.nota?.numero || "",
+          NOTA[t.notaEstado] || "", t.competencia ? t.competencia.slice(0, 7).split("-").reverse().join("/") : "",
         ]),
       ];
       const wb = XLSX.utils.book_new();
@@ -168,7 +175,7 @@ export default function Faturamento({ store, activeUnit, clientes = [], lancamen
       <div style={{ marginBottom: 14 }}>
         <div style={{ fontFamily: serif, fontSize: 20 }}>Faturamento CafeWorking</div>
         <div style={{ fontSize: 12.5, color: C.text3, maxWidth: 720 }}>
-          Tudo que foi faturado no mês, por boleto ou pelo Asaas: se o cliente recebeu o e-mail, se pagou e se a nota saiu.
+          Contratado, faturado e recebido do mês, por boleto ou pelo Asaas: se o cliente recebeu o e-mail, se pagou e se a nota saiu. Filtre por vencimento, emissão, pagamento ou competência.
         </div>
       </div>
 
@@ -182,6 +189,8 @@ export default function Faturamento({ store, activeUnit, clientes = [], lancamen
         <select aria-label="Contar o mês por" value={base} onChange={(e) => setBase(e.target.value)} style={{ ...inp, width: "auto", flex: "0 1 180px" }}>
           <option value="vencimento">Por vencimento</option>
           <option value="emissao">Por emissão</option>
+          <option value="pagamento">Por pagamento</option>
+          <option value="competencia">Por competência</option>
         </select>
         <select aria-label="Situação" value={situacao} onChange={(e) => setSituacao(e.target.value)} style={{ ...inp, width: "auto", flex: "0 1 210px" }}>
           {SITUACOES.map(([id, r]) => <option key={id} value={id}>{r}</option>)}
@@ -214,24 +223,13 @@ export default function Faturamento({ store, activeUnit, clientes = [], lancamen
         ))}
       </div>
 
-      {semFaturar.length > 0 && (
-        <div style={{ background: C.amberPale, border: `1px solid ${C.amber}40`, borderRadius: 12, padding: "10px 14px", marginBottom: 14, fontSize: 12.5, color: C.text2 }}>
-          <div style={{ display: "flex", gap: 9, alignItems: "center" }}>
-            <AlertTriangle size={16} color={C.amber} style={{ flexShrink: 0 }} />
-            <span style={{ flex: 1 }}>
-              {semFaturar.length === 1 ? "1 contrato ativo não tem" : `${semFaturar.length} contratos ativos não têm`} boleto nem cobrança vencendo em {MESES[mes].toLowerCase()} de {ano}.
-            </span>
-            <button type="button" className="cw-btn" aria-expanded={verContratos} onClick={() => setVerContratos(!verContratos)} style={{ color: C.cafe, fontWeight: 600, fontSize: 12.5 }}>
-              {verContratos ? "Ocultar" : "Ver Quais"}
-            </button>
-          </div>
-          {verContratos && (
-            <ul style={{ marginTop: 8, paddingLeft: 25, display: "grid", gap: 4 }}>
-              {semFaturar.map((c) => <li key={c.id}><b>{c.cliente}</b>{c.plano ? ` · ${c.plano}` : ""}{c.valorMensal ? ` · ${fmt(c.valorMensal)}` : ""}</li>)}
-            </ul>
-          )}
-        </div>
-      )}
+      <ConfrontoFaturamento
+        confronto={confronto}
+        notas={notasResumo}
+        mesTexto={`${MESES[mes]} de ${ano}, ${BASES[base]}`}
+        situacaoNota={situacao}
+        onSituacaoNota={setSituacao}
+      />
 
       {prazoEncerrado.length > 0 && (
         <div style={{ background: C.amberPale, border: `1px solid ${C.amber}40`, borderRadius: 12, padding: "10px 14px", marginBottom: 14, fontSize: 12.5, color: C.text2 }}>
@@ -290,7 +288,9 @@ export default function Faturamento({ store, activeUnit, clientes = [], lancamen
                     </td>
                     <td style={{ ...td, color: COR_PAGAMENTO[t.pagamento.estado], whiteSpace: "nowrap" }}>{textoPagamento(t.pagamento)}</td>
                     <td style={td}>
-                      {!t.nota ? <span style={{ color: C.text4 }}>Sem nota</span>
+                      {t.notaEstado === "falha" ? <Badge color={C.red}>Falha na emissão</Badge>
+                        : t.notaEstado === "processando" ? <Badge color={C.amber}>Processando</Badge>
+                        : !t.nota ? <span style={{ color: C.text4 }}>Sem nota</span>
                         : t.nota.pdfUrl ? <a href={t.nota.pdfUrl} target="_blank" rel="noreferrer" style={{ color: C.teal, textDecoration: "underline" }}>{t.nota.numero ? `Nº ${t.nota.numero}` : "Emitida"}</a>
                         : (t.nota.numero ? `Nº ${t.nota.numero}` : "Emitida")}
                     </td>

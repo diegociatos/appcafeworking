@@ -52,7 +52,23 @@ function pagamentoDe(pago, em, vencimento, hoje, statusVencido) {
   return { estado: "aberto", em: null, dias: 0 };
 }
 
-const notaDe = (n) => (n ? { numero: n.numero || "", pdfUrl: n.pdfUrl || "" } : null);
+const notaDe = (n) => (n ? { numero: n.numero || "", pdfUrl: n.pdfUrl || "", estado: n.status === "processando" ? "processando" : "emitida" } : null);
+
+/** Nota válida do título: a autorizada vale mais que a que ainda processa. Sem válida, nota com erro = falha. */
+function notaDoTitulo(candidatas) {
+  const validas = candidatas.filter((n) => n.status !== "cancelada" && n.status !== "simulada" && n.status !== "erro");
+  const nota = notaDe(validas.find((n) => n.status === "autorizada") || validas[0]);
+  const falha = !nota && candidatas.some((n) => n.status === "erro");
+  return { nota, notaEstado: nota ? nota.estado : falha ? "falha" : "sem_nota" };
+}
+
+// Competência: o mês da parcela do contrato (lançamento ligado); sem lançamento, o mês do vencimento.
+function competenciaDe(l, vencimento) {
+  if (l && Number.isInteger(Number(l.ano)) && Number(l.ano) > 2000 && l.mes != null && Number.isInteger(Number(l.mes))) {
+    return `${Number(l.ano)}-${String(Number(l.mes) + 1).padStart(2, "0")}-01`;
+  }
+  return vencimento ? `${String(vencimento).slice(0, 7)}-01` : "";
+}
 
 /** Títulos faturados da unidade. `envios` null = não foi possível consultar os e-mails. */
 export function montarFaturamento({ boletos = [], cobrancas = [], lancamentos = [], notas = [], envios = [], hoje = hojeBRT() }) {
@@ -63,7 +79,6 @@ export function montarFaturamento({ boletos = [], cobrancas = [], lancamentos = 
     if (l.boletoId && porBoleto.get(l.boletoId)?.status !== "pago") porBoleto.set(l.boletoId, l);
     if (l.cobrancaId && porCobranca.get(l.cobrancaId)?.status !== "pago") porCobranca.set(l.cobrancaId, l);
   }
-  const validas = notas.filter((n) => n.status !== "cancelada" && n.status !== "simulada" && n.status !== "erro");
 
   const deBoletos = boletos.filter((b) => !BOLETO_FORA.has(b.status)).map((b) => {
     const l = porBoleto.get(b.id);
@@ -75,12 +90,14 @@ export function montarFaturamento({ boletos = [], cobrancas = [], lancamentos = 
       vencimento: String(b.vencimento || "").slice(0, 10), emissao: b.criadoEm || b.createdAt || "",
       forma: "Boleto", email: emailDoTitulo(envios, "linha", b.linhaDigitavel),
       pagamento: pagamentoDe(pago, b.pagoEm, b.vencimento, hoje, b.status === "vencido"),
-      nota: notaDe(validas.find((n) => n.boletoId === b.id)),
+      ...notaDoTitulo(notas.filter((n) => n.boletoId === b.id)),
+      competencia: competenciaDe(l, b.vencimento),
       pdfUrl: b.pdfUrl || "", lancamentoId: l?.id || null, contratoId: l?.contratoId || null,
     };
   });
 
-  const deCobrancas = cobrancas.filter((c) => !COBRANCA_FORA.has(c.status)).map((c) => {
+  // cobrança de teste (QA) não é faturamento: mesma regra dos indicadores
+  const deCobrancas = cobrancas.filter((c) => !COBRANCA_FORA.has(c.status) && !c.teste).map((c) => {
     const l = porCobranca.get(c.id);
     const pago = c.status === "pago" || l?.status === "pago";
     return {
@@ -90,7 +107,8 @@ export function montarFaturamento({ boletos = [], cobrancas = [], lancamentos = 
       vencimento: String(c.vencimento || "").slice(0, 10), emissao: c.criadaEm || "",
       forma: FORMAS[String(c.tipo || "").toLowerCase()] || "Asaas", email: emailDoTitulo(envios, "fatura", c.invoiceUrl),
       pagamento: pagamentoDe(pago, c.pagoEm, c.vencimento, hoje, c.status === "vencido"),
-      nota: notaDe(validas.find((n) => n.cobrancaId === c.id || (c.notaId && n.id === c.notaId))),
+      ...notaDoTitulo(notas.filter((n) => n.cobrancaId === c.id || (c.notaId && n.id === c.notaId))),
+      competencia: competenciaDe(l, c.vencimento),
       pdfUrl: c.boletoUrl || c.invoiceUrl || "", lancamentoId: l?.id || null, contratoId: l?.contratoId || null,
     };
   });
@@ -106,6 +124,9 @@ const SITUACOES = {
   aberto: (t) => t.pagamento.estado === "aberto",
   vencido: (t) => t.pagamento.estado === "vencido",
   nao_receberam: naoRecebeu,
+  sem_nota: (t) => t.notaEstado === "sem_nota",
+  nota_falha: (t) => t.notaEstado === "falha",
+  nota_processando: (t) => t.notaEstado === "processando",
 };
 
 function noMes(data, ano, mes) {
@@ -113,11 +134,14 @@ function noMes(data, ano, mes) {
   return !!c && c.ano === ano && c.mes === mes;
 }
 
-/** `mes` de 0 a 11. `base`: "vencimento" ou "emissao". */
+/** Data do título pela base escolhida: vencimento, emissão, pagamento ou competência (mês da parcela). */
+export const dataPelaBase = (t, base) => (base === "pagamento" ? t.pagamento?.em || "" : t[base] || "");
+
+/** `mes` de 0 a 11. `base`: "vencimento", "emissao", "pagamento" ou "competencia". */
 export function filtrar(titulos, { ano, mes, base = "vencimento", situacao = "todas", busca = "" }) {
   const termo = semAcento(busca), digitos = soDigitos(busca);
   return titulos.filter((t) => {
-    if (!noMes(t[base], ano, mes)) return false;
+    if (!noMes(dataPelaBase(t, base), ano, mes)) return false;
     if (!(SITUACOES[situacao] || SITUACOES.todas)(t)) return false;
     if (!termo) return true;
     return semAcento(t.cliente).includes(termo) || (digitos.length >= 4 && soDigitos(t.documento).includes(digitos));
@@ -141,21 +165,37 @@ export function resumir(titulos) {
   return { ...r, naoReceberam: { qtd, clientes: clientes.size } };
 }
 
+/** Resumo das notas fiscais dos títulos: emitidas, em processamento, com falha e sem nota (e quantas das sem nota já foram pagas). */
+export function resumirNotas(titulos = []) {
+  const r = { emitida: 0, processando: 0, falha: 0, sem_nota: 0, semNotaPagas: 0, valorSemNota: 0 };
+  for (const t of titulos) {
+    r[t.notaEstado || "sem_nota"] += 1;
+    if ((t.notaEstado || "sem_nota") === "sem_nota") {
+      r.valorSemNota += t.valor;
+      if (t.pagamento.estado === "pago") r.semNotaPagas += 1;
+    }
+  }
+  r.valorSemNota = arred2(r.valorSemNota);
+  return r;
+}
+
+/** Contrato ativo e vigente no mês (mensal: dentro do prazo; anual: só no mês de início). */
+export function vigenteNoMes(c, { ano, mes }) {
+  if (c.status !== "ativo") return false;
+  const comp = ano * 12 + mes;
+  const inicio = Number(c.anoInicial) * 12 + Number(c.mesInicial);
+  if (!Number.isFinite(inicio)) return false;
+  return c.periodicidade === "anual" ? comp === inicio : comp >= inicio && comp < inicio + Math.max(1, Number(c.meses) || 1);
+}
+
 /** Contratos ativos que deveriam ter cobrança vencendo no mês e não têm nenhum título. */
 export function contratosSemFaturamento(contratos = [], titulos = [], { ano, mes }) {
-  const comp = ano * 12 + mes;
   const doMes = titulos.filter((t) => noMes(t.vencimento, ano, mes));
   const ids = new Set(doMes.map((t) => t.contratoId).filter(Boolean));
   const docs = new Set(doMes.map((t) => soDigitos(t.documento)).filter(Boolean));
   const nomes = new Set(doMes.map((t) => semAcento(t.cliente)).filter(Boolean));
   return contratos.filter((c) => {
-    if (c.status !== "ativo") return false;
-    const inicio = Number(c.anoInicial) * 12 + Number(c.mesInicial);
-    if (!Number.isFinite(inicio)) return false;
-    const vigente = c.periodicidade === "anual"
-      ? comp === inicio
-      : comp >= inicio && comp < inicio + Math.max(1, Number(c.meses) || 1);
-    if (!vigente) return false;
+    if (!vigenteNoMes(c, { ano, mes })) return false;
     const doc = soDigitos(c.documento);
     return !(ids.has(c.id) || (doc && docs.has(doc)) || nomes.has(semAcento(c.cliente)));
   });

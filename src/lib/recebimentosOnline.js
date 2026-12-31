@@ -23,7 +23,7 @@ export const mapCobrancaDb = (c) => ({
   assinaturaId: c.assinatura_id || null, reservaId: c.reserva_id || null,
   notaId: c.nota_id || null, notaStatus: c.nota_status || null,
   lancamentoId: c.lancamento_id || null,
-  // Cobranca de teste (QA): coluna eh_teste (migration aguardando aprovacao; sem ela, sempre false).
+  // Cobranca de teste (QA): coluna eh_teste (migration aplicada em 30/12/2026; null/ausente = false).
   teste: c.eh_teste === true,
   invoiceUrl: c.invoice_url || "", boletoUrl: c.boleto_url || "",
   // unidade parceira: divisão do split gravada na cobrança
