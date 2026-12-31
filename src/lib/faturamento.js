@@ -179,11 +179,14 @@ export function resumirNotas(titulos = []) {
   return r;
 }
 
+/** Mês de início do contrato (ano*12 + mês). Sem ano gravado vale o ano atual, como no store (anoInicialContrato). */
+const inicioDoContrato = (c) => Number(c.anoInicial ?? Number(hojeBRT().slice(0, 4))) * 12 + Number(c.mesInicial || 0);
+
 /** Contrato ativo e vigente no mês (mensal: dentro do prazo; anual: só no mês de início). */
 export function vigenteNoMes(c, { ano, mes }) {
   if (c.status !== "ativo") return false;
   const comp = ano * 12 + mes;
-  const inicio = Number(c.anoInicial) * 12 + Number(c.mesInicial);
+  const inicio = inicioDoContrato(c);
   if (!Number.isFinite(inicio)) return false;
   return c.periodicidade === "anual" ? comp === inicio : comp >= inicio && comp < inicio + Math.max(1, Number(c.meses) || 1);
 }
@@ -229,7 +232,7 @@ export function contratosPrazoEncerrado(contratos = [], { ano, mes }) {
   const comp = ano * 12 + mes;
   return contratos.filter((c) => {
     if (c.status !== "ativo" || c.periodicidade === "anual") return false;
-    const inicio = Number(c.anoInicial) * 12 + Number(c.mesInicial);
+    const inicio = inicioDoContrato(c);
     if (!Number.isFinite(inicio)) return false;
     return comp >= inicio + Math.max(1, Number(c.meses) || 1);
   });

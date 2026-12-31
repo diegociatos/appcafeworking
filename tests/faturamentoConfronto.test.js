@@ -68,6 +68,13 @@ test("contrato encerrado, fora do prazo ou anual fora do mês de início não é
   assert.equal(vigenteNoMes(contrato({ periodicidade: "anual" }), { ano: 2026, mes: 0 }), true);
 });
 
+test("contrato sem ano de início vale como do ano atual (mesma regra do store)", () => {
+  const anoAtual = Number(new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }).slice(0, 4));
+  const legado = contrato({ anoInicial: undefined, mesInicial: 0, meses: 12 });
+  assert.equal(vigenteNoMes(legado, { ano: anoAtual, mes: 5 }), true);
+  assert.equal(vigenteNoMes(legado, { ano: anoAtual + 1, mes: 5 }), false);
+});
+
 test("dois contratos do mesmo cliente somam; cobrança de teste não é faturado", () => {
   const r = confronto({
     contratos: [contrato(), contrato({ id: "ct2", plano: "Endereço Fiscal", valorMensal: 119 })],
