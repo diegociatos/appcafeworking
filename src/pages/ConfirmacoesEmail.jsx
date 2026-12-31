@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { confirmar } from "../lib/dialogos.js";
 import { CheckCircle2, Eye, Mail, RefreshCw, Search, AlertCircle, Send } from "lucide-react";
 import { Badge, Btn, Card, Empty } from "../components/ui.jsx";
 import { notificacoesApi } from "../lib/notificacoesApi.js";
@@ -74,7 +75,7 @@ export default function ConfirmacoesEmail({ unidadeId, boletos = [] }) {
   };
   const reenviar = async (a) => {
     if (emLote.current) return;
-    if (!window.confirm(`Reenviar "${EVENTOS_COMUNICACAO[a.n.evento] || a.n.evento}" para ${a.n.cliente_nome || "o cliente"} <${a.n.destinatario}>?\n\nO sistema só envia se este aviso ainda não tiver sido enviado.`)) return;
+    if (!await confirmar(`Reenviar "${EVENTOS_COMUNICACAO[a.n.evento] || a.n.evento}" para ${a.n.cliente_nome || "o cliente"} <${a.n.destinatario}>?\n\nO sistema só envia se este aviso ainda não tiver sido enviado.`)) return;
     const r = await reenviarUm(a.n);
     setAviso(r.enviado ? `Reenviado para ${a.n.destinatario}.` : r.jaProcessado ? r.motivo : `Não foi possível reenviar: ${r.erro || "tente de novo em instantes"}.`);
     await carregar();
@@ -82,7 +83,7 @@ export default function ConfirmacoesEmail({ unidadeId, boletos = [] }) {
   const reenviarProntos = async () => {
     if (emLote.current || !prontos.length) return;
     const exemplo = prontos.slice(0, 5).map((a) => `• ${a.n.cliente_nome || "Cliente"} <${a.n.destinatario}>`).join("\n");
-    if (!window.confirm(`Reenviar ${prontos.length} aviso(s) que falharam e ainda não foram entregues?\n\n${exemplo}${prontos.length > 5 ? `\n… e mais ${prontos.length - 5}` : ""}\n\nCada um só sai uma vez: o sistema recusa o que já foi enviado.`)) return;
+    if (!await confirmar(`Reenviar ${prontos.length} aviso(s) que falharam e ainda não foram entregues?\n\n${exemplo}${prontos.length > 5 ? `\n… e mais ${prontos.length - 5}` : ""}\n\nCada um só sai uma vez: o sistema recusa o que já foi enviado.`)) return;
     emLote.current = true;
     let ok = 0, ja = 0, falhou = 0;
     for (const a of prontos) {

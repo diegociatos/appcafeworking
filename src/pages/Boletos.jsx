@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { avisar } from "../lib/dialogos.js";
 import {
   Barcode, Plus, Landmark, Copy, Check, Download, XCircle, CircleDollarSign,
   QrCode, Building2, ShieldCheck, Trash2, Info, RefreshCw, Plug, CheckCircle2, ExternalLink, Mail, Search,
@@ -323,8 +324,8 @@ function BotaoReenviarEmail({ boleto }) {
         if (e && e.trim()) return enviar(e.trim());
         return;
       }
-      setEstado(""); window.alert(r?.detalhe || "Não foi possível reenviar o e-mail.");
-    } catch (err) { setEstado(""); window.alert(err.message || "Falha ao reenviar."); }
+      setEstado(""); avisar.erro(r?.detalhe || "Não foi possível reenviar o e-mail.");
+    } catch (err) { setEstado(""); avisar.erro(err.message || "Falha ao reenviar."); }
   };
   return (
     <button onClick={() => enviar()} disabled={estado === "enviando"} className="cw-btn" title="Reenviar o boleto (PDF) por e-mail ao sacado, sem registrar de novo"

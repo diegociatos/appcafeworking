@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { confirmar } from "../lib/dialogos.js";
 import {
   Globe, Lock, Palette, Save, Upload, Zap, UserCircle,
   Landmark, CreditCard as CardIcon,
@@ -574,13 +575,13 @@ function EmailMicrosoft365() {
     if (janela) { janela.opener = null; janela.location.href = r.url; } else window.location.href = r.url;
   };
   const testar = () => rodar("testar", () => emailMs365Api.testar(testeMail), (r) => `E-mail de teste enviado para ${r.para} como ${r.remetente || "a conta conectada"}. Confira a caixa de entrada.`);
-  const desconectar = () => {
-    if (!window.confirm("Desconectar a conta Microsoft? Os e-mails voltam a sair pelo Resend.")) return;
+  const desconectar = async () => {
+    if (!await confirmar("Desconectar a conta Microsoft? Os e-mails voltam a sair pelo Resend.")) return;
     rodar("desconectar", () => emailMs365Api.desconectar(), "Conta desconectada. Os e-mails voltaram a sair pelo Resend.");
   };
-  const alternar = () => {
+  const alternar = async () => {
     const ligar = !e.ativo;
-    if (ligar && !window.confirm(`Todos os e-mails do CafeWorking passarão a sair pela Microsoft 365${e.envia_como ? ` como ${e.envia_como}` : ""}. Você já enviou um e-mail de teste?`)) return;
+    if (ligar && !await confirmar(`Todos os e-mails do CafeWorking passarão a sair pela Microsoft 365${e.envia_como ? ` como ${e.envia_como}` : ""}. Você já enviou um e-mail de teste?`)) return;
     rodar("ativar", () => emailMs365Api.ativar(ligar), ligar ? "Microsoft 365 ativada para todos os e-mails." : "Microsoft 365 desligada. Os e-mails voltaram a sair pelo Resend.");
   };
 

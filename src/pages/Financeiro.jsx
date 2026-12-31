@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { confirmar, avisar } from "../lib/dialogos.js";
 import SelecionarCliente from "../components/SelecionarCliente.jsx";
 import {
   Wallet, TrendingUp, Landmark, BarChart3, FileText, Tags,
@@ -142,11 +143,11 @@ export default function Financeiro({ finTab, setFinTab, go }) {
 
   // Uma ponta de transferência não se edita nem se duplica sozinha.
   const editar = (l) => {
-    if (ehTransferencia(l)) { window.alert("Este lançamento é uma ponta de uma transferência entre contas.\n\nPara corrigir, exclua a transferência em Financeiro → Transferências e registre de novo."); return; }
+    if (ehTransferencia(l)) { avisar.info("Este lançamento é uma ponta de uma transferência entre contas.\n\nPara corrigir, exclua a transferência em Financeiro → Transferências e registre de novo."); return; }
     setLancModal(l);
   };
   const duplicar = (l) => {
-    if (ehTransferencia(l)) { window.alert("Para repetir uma transferência, use Financeiro → Transferências."); return; }
+    if (ehTransferencia(l)) { avisar.info("Para repetir uma transferência, use Financeiro → Transferências."); return; }
     const { id: _id, boletoId: _b, cobrancaId: _c, grupoRecorrencia: _g, ...resto } = l;
     setLancModal({ ...resto, descricao: `${l.descricao || ""} (cópia)`.trim() });
   };
@@ -244,7 +245,7 @@ export default function Financeiro({ finTab, setFinTab, go }) {
           onAbrir={setDetalheLanc}
           onEditar={editar}
           onDuplicar={duplicar}
-          onExcluir={(l) => { if (window.confirm(`Enviar o lançamento "${l.descricao || l.categoria || ""}" para a lixeira?\n\nEle sai das telas, mas pode ser restaurado em Financeiro → Lixeira.`)) store.removeLancamento(l.id); }}
+          onExcluir={async (l) => { if (await confirmar(`Enviar o lançamento "${l.descricao || l.categoria || ""}" para a lixeira?\n\nEle sai das telas, mas pode ser restaurado em Financeiro → Lixeira.`)) store.removeLancamento(l.id); }}
           onRemoverImportados={(contaId) => store.removerImportados(activeUnit, contaId)} />}
         {tab === "controladoria" && <Controladoria lancamentos={lancamentos} contas={contas} store={store} activeUnit={activeUnit} unidadeNome={unidadeAtiva?.nome} />}
         {tab === "dre" && <DRE lancamentos={lancamentos} categorias={categorias} />}
@@ -311,7 +312,7 @@ export default function Financeiro({ finTab, setFinTab, go }) {
           onBaixar={() => { setBaixaDe(detalheLanc); setDetalheLanc(null); }}
           emissaoAtiva={!!store.configFiscalDe(activeUnit)?.emissaoAtiva}
           onEmitirNota={(dados) => store.emitirNFSe(activeUnit, dados)}
-          onExcluir={() => { if (window.confirm("Enviar este lançamento para a lixeira?\n\nEle sai das telas, mas pode ser restaurado em Financeiro → Lixeira.")) { store.removeLancamento(detalheLanc.id); setDetalheLanc(null); } }}
+          onExcluir={async () => { if (await confirmar("Enviar este lançamento para a lixeira?\n\nEle sai das telas, mas pode ser restaurado em Financeiro → Lixeira.")) { store.removeLancamento(detalheLanc.id); setDetalheLanc(null); } }}
         />
       )}
     </div>
@@ -744,7 +745,7 @@ function ContaPRForm({ inicialTipo, contas, categorias, bankAccounts = [], clien
     const clienteId = ehReceber ? (f.clienteId || null) : null;
     const clienteNome = clienteId ? (clientes.find((c) => c.id === clienteId)?.nome || "") : null;
     const pago = !!f.dataPagamento.trim();
-    if (pago && !dataValidaCompleta(f.dataPagamento)) { window.alert("A data de pagamento não é válida. Use DD/MM/AAAA (ex.: 15/12/2026) ou deixe em branco se a conta ainda não foi paga."); return; }
+    if (pago && !dataValidaCompleta(f.dataPagamento)) { avisar.erro("A data de pagamento não é válida. Use DD/MM/AAAA (ex.: 15/12/2026) ou deixe em branco se a conta ainda não foi paga."); return; }
     // Data "oficial" do lançamento: pagamento (se já pago) senão vencimento.
     const data = f.dataPagamento || f.dataVencimento;
     const base = {
@@ -1484,12 +1485,12 @@ function Extrato({ contas, lancamentos, onAbrir, onEditar, onDuplicar, onExcluir
   const fEntradas = paraTotais(visiveis).reduce((s, l) => s + (l.tipo === "entrada" ? l.valor : 0), 0);
   const fSaidas = paraTotais(visiveis).reduce((s, l) => s + (l.tipo === "saida" ? l.valor : 0), 0);
 
-  const desfazerImport = () => {
+  const desfazerImport = async () => {
     if (!qtdImportados || todos) return;
     const c = contaDe(contaSel);
-    if (!window.confirm(`Remover ${qtdImportados} lançamento(s) IMPORTADO(S) da conta "${c?.banco}"?\n\nOs digitados à mão NÃO são afetados. Esta ação não pode ser desfeita.`)) return;
+    if (!await confirmar(`Remover ${qtdImportados} lançamento(s) IMPORTADO(S) da conta "${c?.banco}"?\n\nOs digitados à mão NÃO são afetados. Esta ação não pode ser desfeita.`)) return;
     const n = onRemoverImportados && onRemoverImportados(contaSel);
-    if (n != null) window.alert(`${n} lançamento(s) importado(s) removido(s).`);
+    if (n != null) avisar.sucesso(`${n} lançamento(s) importado(s) removido(s).`);
   };
   const limpar = () => { const [d0, d1] = mesPeriodo(ANO_ATUAL, MES_ATUAL); setDe(d0); setAte(d1); setContaSel("todos"); setBusca(""); setTipoFiltro("todos"); };
 
@@ -1556,7 +1557,7 @@ function Extrato({ contas, lancamentos, onAbrir, onEditar, onDuplicar, onExcluir
               totalEntradas: filtroExib ? fEntradas : totalEntradas, totalSaidas: filtroExib ? fSaidas : totalSaidas,
               comSaldo: !filtroExib,
               filtroLabel: filtroExib ? [tipoFiltro === "entradas" ? "só entradas" : tipoFiltro === "saidas" ? "só saídas" : "", termo ? `"${busca.trim()}"` : ""].filter(Boolean).join(" · ") : "",
-            }).catch((e) => alert("Não foi possível exportar: " + (e?.message || e)))}
+            }).catch((e) => avisar.erro("Não foi possível exportar: " + (e?.message || e)))}
               style={{ opacity: visiveis.length === 0 ? 0.5 : 1 }} title="Exportar o fluxo para Excel">
               <Download size={15} /> Exportar Excel
             </Btn>
@@ -2113,9 +2114,9 @@ function ConciliacaoBancaria({ contas = [], lancamentos = [], updateLancamento, 
 
   const hojeISO = () => new Date().toISOString().slice(0, 10);
   const toggle = (l) => updateLancamento && updateLancamento(l.id, { conferidoExtrato: !l.conferidoExtrato, conferidoExtratoEm: !l.conferidoExtrato ? hojeISO() : null });
-  const marcarTodos = (val) => {
+  const marcarTodos = async (val) => {
     if (!updateLancamento || !noMes.length) return;
-    if (!window.confirm(val ? `Marcar os ${pendentes.length} movimento(s) pendente(s) como conferidos no extrato?` : `Desmarcar os ${conferidos.length} movimento(s) conferido(s)?`)) return;
+    if (!await confirmar(val ? `Marcar os ${pendentes.length} movimento(s) pendente(s) como conferidos no extrato?` : `Desmarcar os ${conferidos.length} movimento(s) conferido(s)?`)) return;
     (val ? pendentes : conferidos).forEach((l) => updateLancamento(l.id, { conferidoExtrato: val, conferidoExtratoEm: val ? hojeISO() : null }));
   };
 
@@ -2304,8 +2305,8 @@ function Inconsistencias({ lancamentos = [], cobrancas = [], boletos = [], store
     { titulo: "Registro", valor: (x) => x.nome }, { titulo: "Detalhe", valor: (x) => x.info },
     { titulo: "Valor", valor: (x) => x.valor, tipo: "dinheiro" },
   ], rel.grupos.flatMap((g) => g.itens.map((it) => ({ grupo: g.titulo, severidade: g.severidade, nome: it.nome, info: it.info || "", valor: it.valor }))));
-  const marcarTeste = (it) => {
-    if (window.confirm(`Marcar "${it.nome}" (${fmt(it.valor)}) como registro de TESTE?\n\nEle sai dos indicadores, da inadimplência e das projeções. Nada é apagado e dá para desfazer.`)) {
+  const marcarTeste = async (it) => {
+    if (await confirmar(`Marcar "${it.nome}" (${fmt(it.valor)}) como registro de TESTE?\n\nEle sai dos indicadores, da inadimplência e das projeções. Nada é apagado e dá para desfazer.`)) {
       store.updateLancamento(it.id, { teste: true });
     }
   };
@@ -2575,7 +2576,7 @@ function Lixeira({ itens = [], contas = [], podeDefinitivo, onRestaurar, onExclu
                 <Btn variant="soft" style={{ padding: "7px 12px", fontSize: 12.5 }} onClick={() => onRestaurar(l.id)}><RefreshCw size={14} /> Restaurar</Btn>
                 {podeDefinitivo && (
                   <Btn variant="ghost" style={{ padding: "7px 12px", fontSize: 12.5, color: C.red, borderColor: C.redPale }}
-                    onClick={() => { if (window.confirm(`Excluir DEFINITIVAMENTE "${l.descricao || l.categoria || ""}"?\n\nIsto apaga de vez e NÃO pode ser desfeito.`)) onExcluirDefinitivo(l.id); }}>
+                    onClick={async () => { if (await confirmar(`Excluir DEFINITIVAMENTE "${l.descricao || l.categoria || ""}"?\n\nIsto apaga de vez e NÃO pode ser desfeito.`, { titulo: "Excluir definitivamente", textoConfirmar: "Excluir", perigo: true })) onExcluirDefinitivo(l.id); }}>
                     <Trash2 size={14} /> Excluir definitivo
                   </Btn>
                 )}
@@ -3153,14 +3154,14 @@ function Inadimplencia({ clientes = [], lancamentos = [], contas = [], categoria
   // Sempre confirmação humana; nada é conciliado automaticamente (src/lib/conciliacao.js).
   const conciliaveis = sugerirConciliacoes(lancamentos);
   const jaConciliados = lancamentos.filter((l) => l.status === "conciliado" && l.tipo === "entrada");
-  const conciliar = (s) => {
+  const conciliar = async (s) => {
     const aviso = s.avisos.length ? `\n\nATENÇÃO: ${s.avisos.join("; ")}.` : "";
-    if (window.confirm(`Conciliar: marcar este título como já satisfeito pelo pagamento encontrado?\n\nMotivos: ${s.motivos.join(", ")}.${aviso}\n\nO título sai de "a receber"/inadimplência e aponta o pagamento. Não cria lançamento novo e é reversível.`)) {
+    if (await confirmar(`Conciliar: marcar este título como já satisfeito pelo pagamento encontrado?\n\nMotivos: ${s.motivos.join(", ")}.${aviso}\n\nO título sai de "a receber"/inadimplência e aponta o pagamento. Não cria lançamento novo e é reversível.`)) {
       store.conciliarPrevisto(s.previsto.id, s.pago.id);
     }
   };
-  const desfazerConciliacao = (l) => {
-    if (window.confirm(`Desfazer a conciliação de "${l.descricao || "título"}"?\n\nO título volta a "a receber" e passa a contar na inadimplência se estiver vencido. Fica registrado no histórico.`)) {
+  const desfazerConciliacao = async (l) => {
+    if (await confirmar(`Desfazer a conciliação de "${l.descricao || "título"}"?\n\nO título volta a "a receber" e passa a contar na inadimplência se estiver vencido. Fica registrado no histórico.`)) {
       store.desconciliarPrevisto(l.id);
     }
   };
@@ -3202,10 +3203,10 @@ function Inadimplencia({ clientes = [], lancamentos = [], contas = [], categoria
 
   const receber = (l, dados, encargos) => {
     const r = store.darBaixaLancamento(l.id, dados, encargos);
-    if (r?.aviso) window.alert(r.aviso);
+    if (r?.aviso) avisar.info(r.aviso);
   };
   const encargosDe = (l) => calcularEncargos({ valor: l.valor, venc: vencimentoReal(l), hoje: hojeRef });
-  const excluir = (id) => { if (window.confirm("Excluir este título de inadimplência? Esta ação não pode ser desfeita.")) store.removeLancamento(id); };
+  const excluir = async (id) => { if (await confirmar("Excluir este título de inadimplência? Esta ação não pode ser desfeita.")) store.removeLancamento(id); };
 
   // Régua de cobrança: registra contato e monta link de WhatsApp com a mensagem.
   const telDe = (l) => clientes.find((c) => c.id === l.clienteId)?.telefone;
@@ -3249,7 +3250,7 @@ function Inadimplencia({ clientes = [], lancamentos = [], contas = [], categoria
       XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), "Inadimplência");
       XLSX.writeFile(wb, `inadimplencia-${hojeBR.split("/").reverse().join("-")}.xlsx`);
     } catch {
-      window.alert("Não foi possível gerar o Excel. Tente de novo.");
+      avisar.erro("Não foi possível gerar o Excel. Tente de novo.");
     }
   };
 
@@ -3665,7 +3666,7 @@ function Provisao({ store, activeUnit, lancamentos = [], categorias = [], unidad
     contratoRows: contratos.map((c) => { const r = faixaAno(c); return { cliente: c.cliente, plano: c.plano, periodo: `${MESES[((r.ci % 12) + 12) % 12]}–${MESES[((r.cf % 12) + 12) % 12]}/${anoSel}`, valorMensal: c.valorMensal, meses: r.meses, total: c.valorMensal * r.meses }; }).filter((row) => row.meses > 0),
     despRows: despRec.map((g) => ({ descricao: g.descricao, categoria: g.categoria, valorMensal: g.valorMensal, meses: g.meses, total: g.total })),
     unidadeNome,
-  }).catch((e) => alert("Não foi possível exportar: " + (e?.message || e)));
+  }).catch((e) => avisar.erro("Não foi possível exportar: " + (e?.message || e)));
 
   return (
     <>

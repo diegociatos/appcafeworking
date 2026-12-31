@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { confirmar } from "../lib/dialogos.js";
 import { AlertTriangle, Download, FileText, MessageSquare, Receipt, Search, Send } from "lucide-react";
 import { Card, Badge, Btn, Empty } from "../components/ui.jsx";
 import { C, serif, fmt, inp } from "../lib/theme.js";
@@ -134,7 +135,7 @@ export default function Faturamento({ store, activeUnit, clientes = [], lancamen
     if (!email) {
       email = (window.prompt(`${t.cliente} não tem e-mail neste título. Para qual e-mail enviar?`) || "").trim();
       if (!email) return;
-    } else if (!window.confirm(`Reenviar a cobrança de ${fmt(t.valor)} (vence ${brDeISO(t.vencimento)}) de ${t.cliente} para ${email}?`)) {
+    } else if (!await confirmar(`Reenviar a cobrança de ${fmt(t.valor)} (vence ${brDeISO(t.vencimento)}) de ${t.cliente} para ${email}?`)) {
       return;
     }
     setOcupado(t.chave);

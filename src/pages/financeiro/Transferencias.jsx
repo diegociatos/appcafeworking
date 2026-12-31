@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { confirmar } from "../../lib/dialogos.js";
 import { ArrowLeftRight, ArrowRight, Trash2 } from "lucide-react";
 import { Card, Btn, Field, Empty, Badge } from "../../components/ui.jsx";
 import { C, serif, fmt, inp } from "../../lib/theme.js";
@@ -36,8 +37,8 @@ export default function Transferencias({ contas, lancamentos, store, activeUnit 
     setAviso({ t: "ok", m: `${fmt(valor)} de ${nome(f.origemId)} para ${nome(f.destinoId)}.` });
     setF({ ...vazio(), origemId: f.origemId, destinoId: f.destinoId });
   };
-  const excluir = (t) => {
-    if (!window.confirm(`Enviar para a lixeira a transferência de ${fmt(t.valor)} do dia ${t.data}?\n\nA saída e a entrada vão juntas, e podem ser restauradas em Cadastros → Lixeira.`)) return;
+  const excluir = async (t) => {
+    if (!await confirmar(`Enviar para a lixeira a transferência de ${fmt(t.valor)} do dia ${t.data}?\n\nA saída e a entrada vão juntas, e podem ser restauradas em Cadastros → Lixeira.`)) return;
     store.removeLancamento(t.lancamentoId);
     setAviso(null);
   };

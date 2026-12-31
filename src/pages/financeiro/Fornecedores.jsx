@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { confirmar, avisar } from "../../lib/dialogos.js";
 import { Edit3, Plus, Search, Trash2, Truck } from "lucide-react";
 import { Card, Btn, Field, Empty, Modal } from "../../components/ui.jsx";
 import { C, fmt, inp } from "../../lib/theme.js";
@@ -18,10 +19,10 @@ export default function Fornecedores({ store, activeUnit, lancamentos }) {
     }
     return { aberto, pago };
   };
-  const excluir = (f) => {
+  const excluir = async (f) => {
     const n = lancamentos.filter((l) => l.fornecedorId === f.id).length;
-    if (n) { window.alert(`${f.nome} está em ${n} lançamento(s) e não pode ser excluído. Troque o fornecedor desses lançamentos antes.`); return; }
-    if (window.confirm(`Excluir o fornecedor ${f.nome}?`)) store.removeFornecedor(f.id);
+    if (n) { avisar.erro(`${f.nome} está em ${n} lançamento(s) e não pode ser excluído. Troque o fornecedor desses lançamentos antes.`); return; }
+    if (await confirmar(`Excluir o fornecedor ${f.nome}?`)) store.removeFornecedor(f.id);
   };
 
   const td = { padding: "11px 14px", fontSize: 13, borderTop: `1px solid ${C.border2}`, verticalAlign: "top" };
@@ -94,12 +95,12 @@ function FornecedorForm({ inicial, lista, onSalvar }) {
       <input value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} style={inp} placeholder={placeholder} />
     </Field>
   );
-  const salvar = (e) => {
+  const salvar = async (e) => {
     e.preventDefault();
     const r = validarFornecedor(f);
     if (!r.ok) { setErro(r.erro); return; }
     const dup = fornecedorDuplicado(lista, f);
-    if (dup && !window.confirm(`Já existe o fornecedor "${dup.nome}"${dup.documento ? ` (${dup.documento})` : ""}.\n\nSalvar mesmo assim?`)) return;
+    if (dup && !await confirmar(`Já existe o fornecedor "${dup.nome}"${dup.documento ? ` (${dup.documento})` : ""}.\n\nSalvar mesmo assim?`)) return;
     onSalvar(r.dados);
   };
   const duas = { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 };

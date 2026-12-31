@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { confirmar } from "../lib/dialogos.js";
 import { Upload, Check, Landmark, AlertTriangle, Undo2, EyeOff } from "lucide-react";
 import { Card, Badge, Btn, Field, Empty } from "./ui.jsx";
 import { C, serif, fmt, inp } from "../lib/theme.js";
@@ -54,8 +55,8 @@ export default function ConciliacaoExtrato({ store, contas = [], lancamentos = [
     if (!l) return;
     if (store.conciliarMovimento(item.mov.id, lancId)) setAviso("");
   };
-  const conferirSeguros = () => {
-    if (!window.confirm(`Conferir ${seguros.length} movimento(s) com par único e sinais fortes (mesmo valor, mesmo sentido, data próxima, sem concorrente)?\n\nIsso só marca o lançamento como conferido no extrato; não altera valor nem baixa nada. Dá para desfazer um a um.`)) return;
+  const conferirSeguros = async () => {
+    if (!await confirmar(`Conferir ${seguros.length} movimento(s) com par único e sinais fortes (mesmo valor, mesmo sentido, data próxima, sem concorrente)?\n\nIsso só marca o lançamento como conferido no extrato; não altera valor nem baixa nada. Dá para desfazer um a um.`)) return;
     seguros.forEach((i) => store.conciliarMovimento(i.mov.id, i.sugestao.lancamento.id));
   };
   const ignorar = (item) => {
@@ -63,8 +64,8 @@ export default function ConciliacaoExtrato({ store, contas = [], lancamentos = [
     if (motivo === null) return;
     store.ignorarMovimento(item.mov.id, motivo.trim());
   };
-  const desfazer = (item) => {
-    if (window.confirm("Desfazer a conciliação? O movimento volta a pendente e o lançamento deixa de constar como conferido.")) store.desfazerConciliacaoMovimento(item.mov.id);
+  const desfazer = async (item) => {
+    if (await confirmar("Desfazer a conciliação? O movimento volta a pendente e o lançamento deixa de constar como conferido.")) store.desfazerConciliacaoMovimento(item.mov.id);
   };
 
   const visiveis = itens.filter((i) => {

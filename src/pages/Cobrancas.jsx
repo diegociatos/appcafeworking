@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { confirmar } from "../lib/dialogos.js";
 import { EmitirForm, BANCOS } from "./Boletos.jsx";
 import { CreditCard, Plus, Barcode, QrCode, Link2, CheckCircle2, Copy, ExternalLink, AlertTriangle, Wallet, KeyRound, ShieldCheck, FileText, Receipt, Search, X, Download } from "lucide-react";
 import { Card, Badge, Btn, PageHead, Modal, Field, Empty } from "../components/ui.jsx";
@@ -311,7 +312,7 @@ function CobrancaForm({ store, onCriada }) {
     if (candidatas.length) {
       const p = candidatas[0];
       const comp = `${String((Number(p.mes) || 0) + 1).padStart(2, "0")}/${p.ano}`;
-      if (window.confirm(`Este cliente já tem uma parcela em aberto no mesmo valor (${p.descricao || "parcela"}, ${fmt(p.valor)}, competência ${comp}).\n\nOK: cobrar ESSA parcela (nenhum título novo é criado).\nCancelar: criar um título novo, avulso.`)) vincularId = p.id;
+      if (await confirmar(`Este cliente já tem uma parcela em aberto no mesmo valor (${p.descricao || "parcela"}, ${fmt(p.valor)}, competência ${comp}).\n\nCobrar ESSA parcela: nenhum título novo é criado.\nCriar título novo: cria uma cobrança avulsa.`, { titulo: "Já existe uma parcela em aberto", textoConfirmar: "Cobrar essa parcela", textoCancelar: "Criar título novo" })) vincularId = p.id;
     }
     setBusy(true);
     try {
@@ -457,14 +458,14 @@ function GerenciarCobranca({ c, onMudou }) {
     if (r) setReenvio(false);
   };
   const cancelar = async () => {
-    if (!window.confirm(`Cancelar esta cobrança de ${fmt(c.valor)} de ${c.cliente}?\n\nO link de pagamento deixa de funcionar. Não dá para desfazer.`)) return;
+    if (!await confirmar(`Cancelar esta cobrança de ${fmt(c.valor)} de ${c.cliente}?\n\nO link de pagamento deixa de funcionar. Não dá para desfazer.`, { titulo: "Cancelar cobrança", textoConfirmar: "Cancelar cobrança", textoCancelar: "Voltar", perigo: true })) return;
     const r = await rodar("cancelar", () => asaasApi.cancelarCobranca(c.id), "Cobrança cancelada.");
     if (r) onMudou?.(c.id, { status: "cancelado" });
   };
   const confirmarBaixa = async () => {
     const valor = Number(String(baixa.valor).replace(",", "."));
     if (!(valor > 0)) return setMsg({ t: "erro", m: "Informe o valor recebido." });
-    if (!window.confirm(`Registrar que ${c.cliente} pagou ${fmt(valor)} em ${fmtData(baixa.data)} por fora do Asaas?\n\nA cobrança é baixada e entra no caixa. Não dá para desfazer.`)) return;
+    if (!await confirmar(`Registrar que ${c.cliente} pagou ${fmt(valor)} em ${fmtData(baixa.data)} por fora do Asaas?\n\nA cobrança é baixada e entra no caixa. Não dá para desfazer.`)) return;
     const r = await rodar("baixa", () => asaasApi.baixarCobranca(c.id, { dataPagamento: baixa.data, valor }), "Recebimento registrado.");
     if (r) { setBaixa(null); onMudou?.(c.id, { status: "pago" }); }
   };

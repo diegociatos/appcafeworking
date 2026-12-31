@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { avisar } from "../lib/dialogos.js";
 import {
   Plus, Eye, Edit3, Trash2, Building2, Mail, FileText, Store, Phone, Paperclip,
 } from "lucide-react";
@@ -33,7 +34,7 @@ async function baixarContrato(f) {
     if (janela) janela.location.href = url; else window.open(url, "_blank", "noopener");
   } catch (e) {
     if (janela) janela.close();
-    alert(e.message || "Não foi possível abrir o contrato. Tente de novo.");
+    avisar.erro(e.message || "Não foi possível abrir o contrato. Tente de novo.");
   }
 }
 
