@@ -21,6 +21,7 @@ import { usePersistente } from "../lib/usePersistente.js";
 import { paginar } from "../lib/tabela.js";
 import { listarContratos, SITUACOES_CONTRATO, ORDENS_CONTRATO } from "../lib/contratosLista.js";
 import { baixarCSV, hojeArquivo } from "../lib/exportarTabela.js";
+import { linhasVerticalDre, linhasMensalDre } from "../lib/dreExport.js";
 import BarraCobranca from "../components/BarraCobranca.jsx";
 import ConciliacaoExtrato from "../components/ConciliacaoExtrato.jsx";
 import { C, serif, sans, fmt, fmtShort, inp } from "../lib/theme.js";
@@ -1733,6 +1734,25 @@ function DRE({ lancamentos, categorias }) {
     visao === "ano" ? `Ano de ${anoSel}` :
     `Exercício ${anoSel} · mês a mês`;
 
+  const exportarDRE = () => {
+    const nome = `dre-${regime}-${visao}-${anoSel}-${hojeArquivo()}`;
+    const regimeRot = regime === "caixa" ? "Caixa" : "Competência";
+    if (visao === "mensal") {
+      const cols = TODOS_MESES.map((m) => calcDRE(doAno.filter((l) => mesAnoRegime(l).mes === m), categorias));
+      baixarCSV(nome, [
+        { titulo: "Conta", valor: (r) => r.conta },
+        ...MESES.map((m, i) => ({ titulo: m, valor: (r) => r.meses[i], tipo: "dinheiro" })),
+        { titulo: "Total", valor: (r) => r.total, tipo: "dinheiro" },
+      ], linhasMensalDre(cols, dre));
+    } else {
+      baixarCSV(nome, [
+        { titulo: "Período", valor: () => periodoLabel }, { titulo: "Regime", valor: () => regimeRot },
+        { titulo: "Nível", valor: (r) => ["Seção", "Categoria", "Subcategoria"][r.nivel] },
+        { titulo: "Conta", valor: (r) => r.conta }, { titulo: "Valor", valor: (r) => r.valor, tipo: "dinheiro" },
+      ], linhasVerticalDre(dre));
+    }
+  };
+
   const Toggle = ({ opcoes, valor, set }) => (
     <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
       {opcoes.map(([id, lb]) => (
@@ -1748,7 +1768,10 @@ function DRE({ lancamentos, categorias }) {
     <div style={{ marginBottom: 18 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12, marginBottom: 12 }}>
         <div style={{ fontFamily: serif, fontSize: 20 }}>Demonstração do Resultado (DRE)</div>
-        <Toggle opcoes={[["competencia", "Competência"], ["caixa", "Caixa"]]} valor={regime} set={setRegime} />
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <Toggle opcoes={[["competencia", "Competência"], ["caixa", "Caixa"]]} valor={regime} set={setRegime} />
+          <Btn variant="ghost" onClick={exportarDRE}><Download size={15} /> Exportar Excel (CSV)</Btn>
+        </div>
       </div>
       <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
         <Toggle opcoes={[["mes", "Mês"], ["trimestre", "Trimestre"], ["ano", "Ano"], ["mensal", "Mensal (12 meses)"]]} valor={visao} set={setVisao} />
@@ -2276,6 +2299,11 @@ function Inconsistencias({ lancamentos = [], cobrancas = [], boletos = [], store
   const nomeCliente = (l) => l.clienteNome || clientesUnidade.find((c) => c.id === l.clienteId)?.nome || "";
   const rel = relatorioInconsistencias({ lancamentos, cobrancas, boletos, nomeCliente });
   const cor = { alta: C.red, media: C.amber, info: C.blue };
+  const exportarRelatorio = () => baixarCSV(`inconsistencias-${hojeArquivo()}`, [
+    { titulo: "Conferência", valor: (x) => x.grupo }, { titulo: "Gravidade", valor: (x) => SEVERIDADES[x.severidade] },
+    { titulo: "Registro", valor: (x) => x.nome }, { titulo: "Detalhe", valor: (x) => x.info },
+    { titulo: "Valor", valor: (x) => x.valor, tipo: "dinheiro" },
+  ], rel.grupos.flatMap((g) => g.itens.map((it) => ({ grupo: g.titulo, severidade: g.severidade, nome: it.nome, info: it.info || "", valor: it.valor }))));
   const marcarTeste = (it) => {
     if (window.confirm(`Marcar "${it.nome}" (${fmt(it.valor)}) como registro de TESTE?\n\nEle sai dos indicadores, da inadimplência e das projeções. Nada é apagado e dá para desfazer.`)) {
       store.updateLancamento(it.id, { teste: true });
@@ -2283,11 +2311,14 @@ function Inconsistencias({ lancamentos = [], cobrancas = [], boletos = [], store
   };
   return (
     <>
-      <div style={{ marginBottom: 16 }}>
-        <div style={{ fontFamily: serif, fontSize: 20 }}>Inconsistências financeiras</div>
-        <div style={{ fontSize: 12.5, color: C.text3, maxWidth: 700 }}>
-          Relatório de conferência: o que está fora do padrão nos lançamentos e nas cobranças. Nada é corrigido automaticamente; cada bloco leva à tela onde se resolve. Itens "para conferir" podem estar corretos.
+      <div style={{ marginBottom: 16, display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
+        <div>
+          <div style={{ fontFamily: serif, fontSize: 20 }}>Inconsistências financeiras</div>
+          <div style={{ fontSize: 12.5, color: C.text3, maxWidth: 700 }}>
+            Relatório de conferência: o que está fora do padrão nos lançamentos e nas cobranças. Nada é corrigido automaticamente; cada bloco leva à tela onde se resolve. Itens "para conferir" podem estar corretos.
+          </div>
         </div>
+        <Btn variant="ghost" disabled={!rel.totalItens} onClick={exportarRelatorio}><Download size={15} /> Exportar Excel (CSV)</Btn>
       </div>
       {rel.grupos.length === 0 ? (
         <Card><Empty icon={CheckCircle2} title="Nenhuma inconsistência encontrada" sub="Os lançamentos e as cobranças desta unidade passaram em todas as conferências." /></Card>
@@ -2704,6 +2735,22 @@ td.b{font-weight:700}tr.zero td.l{color:#b23}tfoot td{font-weight:700;background
   };
   const fmtNum = (v) => fmt(v).replace("R$ ", "").replace("R$ ", "");
 
+  const exportarCSV = () => {
+    if (view === "mensal") {
+      baixarCSV(`recebimentos-por-cliente-${anoRef}-${hojeArquivo()}`, [
+        { titulo: "Cliente", valor: (r) => r.nome },
+        ...MESES.map((m, i) => ({ titulo: m, valor: (r) => r.meses[i], tipo: "dinheiro" })),
+        { titulo: `Total ${anoRef}`, valor: (r) => r.total, tipo: "dinheiro" },
+      ], [...matriz, { nome: "TOTAL", meses: totMes, total: totGeral }]);
+    } else {
+      baixarCSV(`recebimentos-por-cliente-${MESES[mesRef]}-${anoRef}-${hojeArquivo()}`, [
+        { titulo: "Cliente", valor: (r) => r.nome }, { titulo: `${MESES[mesRef]}/${anoRef}`, valor: (r) => r.mes, tipo: "dinheiro" },
+        { titulo: `${triIdx + 1}º trimestre`, valor: (r) => r.tri, tipo: "dinheiro" }, { titulo: `Ano ${anoRef}`, valor: (r) => r.ano, tipo: "dinheiro" },
+        { titulo: "Acumulado", valor: (r) => r.acum, tipo: "dinheiro" },
+      ], [...linhas, { nome: "TOTAL", ...tot }]);
+    }
+  };
+
   const col = "1fr 110px 110px 110px 130px";
   const Cel = ({ children, style }) => <div style={{ fontSize: 13, ...style }}>{children}</div>;
 
@@ -2729,6 +2776,7 @@ td.b{font-weight:700}tr.zero td.l{color:#b23}tfoot td{font-weight:700;background
             </select>
           )}
           <SeletorAno valor={anoRef} onChange={setAnoRef} anos={anosDisponiveis(lancamentos)} />
+          <Btn variant="soft" onClick={exportarCSV} disabled={clientesFiltrados.length === 0} style={{ padding: "7px 12px", fontSize: 12.5 }}><Download size={15} /> Exportar Excel (CSV)</Btn>
           <Btn variant="soft" onClick={exportarPDF} disabled={clientesFiltrados.length === 0} style={{ padding: "7px 12px", fontSize: 12.5 }}><Download size={15} /> Exportar PDF</Btn>
         </div>
       </div>
