@@ -2,14 +2,17 @@
 // exportação para Excel. Na Fase 1 (sem agente local) a recepção pode marcar um
 // trabalho como impresso aqui para registrar o consumo e testar a contabilização.
 import { useEffect, useState } from "react";
-import { Printer, Download, CheckCircle2, XCircle, RefreshCw } from "lucide-react";
-import { Card, Btn, PageHead, Empty, Badge } from "../components/ui.jsx";
+import { Printer, Download, CheckCircle2, XCircle, RefreshCw, Plus, Pencil, Power, KeyRound, Copy } from "lucide-react";
+import { Card, Btn, PageHead, Empty, Badge, Modal, Field } from "../components/ui.jsx";
 import { C, serif, sans, fmt, inp } from "../lib/theme.js";
 import { useStore } from "../lib/store.jsx";
 import { impressoesApi } from "../lib/impressoesApi.js";
 import { mensagemDe } from "../lib/erros.js";
 import { direitosDoCliente } from "../lib/direitosPlano.js";
 import { apurarExcedente } from "../lib/impressaoExcedente.js";
+import { podeAcao } from "../lib/permissoes.js";
+import { nomeImpressoraValido } from "../lib/impressoras.js";
+import { confirmar, avisar } from "../lib/dialogos.js";
 
 const STATUS = {
   fila: ["Na fila", C.amber],
@@ -21,7 +24,45 @@ const STATUS = {
 const dataBR = (iso) => (iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "");
 
 export default function Impressoes() {
-  const { activeUnit, unidadeAtiva, clientesDe, planosDe } = useStore();
+  const { activeUnit, unidadeAtiva, clientesDe, planosDe, perfil } = useStore();
+  const podeGerirImpressoras = podeAcao(perfil, "impressoes", "excluir"); // master (gerir); o banco confere de novo
+  const [formImp, setFormImp] = useState(null); // {} nova | impressora = editar
+  const [erroForm, setErroForm] = useState("");
+  const [salvandoImp, setSalvandoImp] = useState(false);
+  const [tokenGerado, setTokenGerado] = useState(null); // { nome, token } — mostrado uma vez
+
+  const salvarImpressora = async () => {
+    setErroForm(""); setSalvandoImp(true);
+    try {
+      if (formImp.id) {
+        await impressoesApi.impressoras.atualizar(formImp.id, formImp.nome, formImp.modelo, formImp.ativo !== false);
+        avisar.sucesso("Impressora atualizada.");
+      } else {
+        const r = await impressoesApi.impressoras.cadastrar(activeUnit, formImp.nome, formImp.modelo);
+        setTokenGerado({ nome: formImp.nome.trim(), token: r.token });
+      }
+      setFormImp(null);
+      await carregar(competencia);
+    } catch (e) {
+      setErroForm(mensagemDe(e));
+    } finally {
+      setSalvandoImp(false);
+    }
+  };
+  const alternarImpressora = async (p) => {
+    if (p.ativo && !(await confirmar(`Desativar a impressora “${p.nome}”? O agente dela para de receber trabalhos até você ativar de novo.`, { titulo: "Desativar impressora", textoConfirmar: "Desativar", perigo: true }))) return;
+    setAcao(p.id);
+    try { await impressoesApi.impressoras.atualizar(p.id, p.nome, p.modelo, !p.ativo); await carregar(competencia); }
+    catch (e) { avisar.erro(mensagemDe(e)); }
+    finally { setAcao(""); }
+  };
+  const novoToken = async (p) => {
+    if (!(await confirmar(`Gerar um novo token para “${p.nome}”? O token atual para de funcionar na hora e o agente precisa ser atualizado.`, { titulo: "Gerar novo token", textoConfirmar: "Gerar novo token", perigo: true }))) return;
+    setAcao(p.id);
+    try { const r = await impressoesApi.impressoras.novoToken(p.id); setTokenGerado({ nome: p.nome, token: r.token }); }
+    catch (e) { avisar.erro(mensagemDe(e)); }
+    finally { setAcao(""); }
+  };
   const [dados, setDados] = useState(null);
   const [competencia, setCompetencia] = useState("");
   const [carregando, setCarregando] = useState(true);
@@ -104,9 +145,61 @@ export default function Impressoes() {
           {resumo.length} cliente{resumo.length !== 1 ? "s" : ""} · <b>{totalFolhas}</b> folha{totalFolhas !== 1 ? "s" : ""} no mês
         </span>
         {(dados?.impressoras || []).length === 0 && (
-          <span style={{ fontSize: 12.5, color: C.amber }}>Nenhuma impressora cadastrada nesta unidade (cadastro via SQL na Fase 1; painel na Fase 2).</span>
+          <span style={{ fontSize: 12.5, color: C.amber }}>Nenhuma impressora cadastrada nesta unidade.</span>
         )}
       </Card>
+
+      {dados && <Card style={{ marginBottom: 16 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
+          <div style={{ fontFamily: serif, fontSize: 18 }}>Impressoras da unidade</div>
+          {podeGerirImpressoras && <Btn variant="soft" onClick={() => setFormImp({})}><Plus size={16} /> Nova Impressora</Btn>}
+        </div>
+        {(dados?.impressoras || []).length === 0 ? (
+          <div style={{ fontSize: 13.5, color: C.text3 }}>
+            Nenhuma impressora cadastrada nesta unidade.{podeGerirImpressoras ? " Use “Nova Impressora” para cadastrar; o sistema gera o token do agente de impressão." : " Peça ao master da unidade para cadastrar."}
+          </div>
+        ) : (dados.impressoras).map((p) => (
+          <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "9px 0", borderTop: `1px solid ${C.border2}` }}>
+            <div style={{ flex: 1, minWidth: 180 }}>
+              <div style={{ fontSize: 14, fontWeight: 600 }}>{p.nome}</div>
+              {p.modelo && <div style={{ fontSize: 12, color: C.text3 }}>{p.modelo}</div>}
+            </div>
+            <Badge color={p.ativo ? C.green : C.text3}>{p.ativo ? "Ativa" : "Inativa"}</Badge>
+            {podeGerirImpressoras && (
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <Btn variant="ghost" onClick={() => setFormImp(p)}><Pencil size={13} /> Editar</Btn>
+                <Btn variant="ghost" disabled={acao === p.id} onClick={() => alternarImpressora(p)}><Power size={13} /> {p.ativo ? "Desativar" : "Ativar"}</Btn>
+                <Btn variant="ghost" disabled={acao === p.id} onClick={() => novoToken(p)}><KeyRound size={13} /> Novo Token</Btn>
+              </div>
+            )}
+          </div>
+        ))}
+      </Card>}
+
+      {formImp && (
+        <Modal title={formImp.id ? "Editar impressora" : "Nova impressora"} onClose={() => setFormImp(null)} maxWidth={440}>
+          <Field label="Nome (como a equipe reconhece)">
+            <input value={formImp.nome || ""} onChange={(e) => setFormImp({ ...formImp, nome: e.target.value })} style={inp} placeholder="Ex.: Recepção" autoFocus />
+          </Field>
+          <Field label="Modelo (opcional)">
+            <input value={formImp.modelo || ""} onChange={(e) => setFormImp({ ...formImp, modelo: e.target.value })} style={inp} placeholder="Ex.: HP LaserJet Pro" />
+          </Field>
+          {erroForm && <div role="alert" style={{ color: C.red, fontSize: 13, marginBottom: 10 }}>{erroForm}</div>}
+          <Btn style={{ width: "100%", justifyContent: "center" }} disabled={salvandoImp || !nomeImpressoraValido(formImp.nome)} onClick={salvarImpressora}>{salvandoImp ? "Salvando…" : formImp.id ? "Salvar" : "Cadastrar impressora"}</Btn>
+        </Modal>
+      )}
+
+      {tokenGerado && (
+        <Modal title={`Token da impressora · ${tokenGerado.nome}`} onClose={() => setTokenGerado(null)} maxWidth={480}>
+          <div style={{ fontSize: 13.5, color: C.text2, marginBottom: 10 }}>Cole este token no agente de impressão do computador ligado à impressora. <b>Ele aparece só agora</b>: se perder, gere um novo (o antigo deixa de funcionar).</div>
+          <div style={{ fontFamily: "monospace", fontSize: 13, background: C.cream2, border: `1px solid ${C.border}`, borderRadius: 10, padding: "10px 12px", wordBreak: "break-all", userSelect: "all" }}>{tokenGerado.token}</div>
+          <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+            <Btn variant="soft" style={{ flex: 1, justifyContent: "center" }} onClick={() => navigator.clipboard?.writeText(tokenGerado.token).then(() => avisar.sucesso("Token copiado."), () => avisar.erro("Não foi possível copiar. Selecione o texto e copie manualmente."))}><Copy size={15} /> Copiar</Btn>
+            <Btn style={{ flex: 1, justifyContent: "center" }} onClick={() => setTokenGerado(null)}>Já guardei</Btn>
+          </div>
+        </Modal>
+      )}
+
 
       {carregando && !dados && <Card><div style={{ color: C.text3 }}>Carregando…</div></Card>}
       {erro && <Card style={{ borderLeft: `3px solid ${C.red}` }}><div style={{ color: C.red }}>{erro}</div></Card>}

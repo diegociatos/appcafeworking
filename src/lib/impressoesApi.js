@@ -12,6 +12,7 @@
 
 import { supabaseConfigured, getAccessToken } from "./supabaseAuth.js";
 import { erroDaResposta, erroDeRede, MSG } from "./erros.js";
+import { respostaDeRpc } from "./impressoras.js";
 
 const URL_SUPA = import.meta.env?.VITE_SUPABASE_URL || "";
 const ANON = import.meta.env?.VITE_SUPABASE_ANON_KEY || "";
@@ -31,7 +32,7 @@ async function chamar(caminho, { method = "GET", body, contexto } = {}) {
     throw erroDeRede(e, contexto || caminho);
   }
   const data = res.status === 204 ? null : await res.json().catch(() => ({}));
-  if (!res.ok) throw erroDaResposta(res.status, data, contexto || caminho);
+  if (!res.ok) throw erroDaResposta(res.status, respostaDeRpc(data), contexto || caminho);
   return data;
 }
 
@@ -47,6 +48,13 @@ export const impressoesApi = {
     `/functions/v1/impressoes-admin?unidade_id=${encodeURIComponent(unidade_id)}${competencia ? `&competencia=${encodeURIComponent(competencia)}` : ""}`,
     { contexto: "painel de impressões" },
   ),
+  // Cadastro pelo painel (funções impressora_* no banco; só master da unidade ou admin da plataforma).
+  // cadastrar e novoToken devolvem { id, token }: o token só existe nesta resposta.
+  impressoras: {
+    cadastrar: (unidade_id, nome, modelo) => chamar("/rest/v1/rpc/impressora_cadastrar", { method: "POST", body: { p_unidade_id: unidade_id, p_nome: nome, p_modelo: modelo || null }, contexto: "cadastro de impressora" }),
+    atualizar: (id, nome, modelo, ativo) => chamar("/rest/v1/rpc/impressora_atualizar", { method: "POST", body: { p_id: id, p_nome: nome, p_modelo: modelo || null, p_ativo: ativo }, contexto: "alteração de impressora" }),
+    novoToken: (id) => chamar("/rest/v1/rpc/impressora_novo_token", { method: "POST", body: { p_id: id }, contexto: "novo token de impressora" }),
+  },
   concluir: (job_id, { status = "impresso", folhas_impressas, erro } = {}) => chamar(
     "/functions/v1/impressao-concluida",
     { method: "POST", body: { job_id, status, folhas_impressas, erro }, contexto: "conclusão da impressão" },
