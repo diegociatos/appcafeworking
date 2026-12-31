@@ -29,6 +29,7 @@ import { parcelasDaConta } from "./contasPR.js";
 import { consumoDoPedido, baixarEstoque, cmvDoConsumo } from "./cafeEstoque.js";
 import { lancamentoDoBoleto } from "./faturamento.js";
 import { legacyReservaToDateRange, dateRangeToLegacy, temConflito, TZ } from "./reservas.js";
+import { validarJanela } from "./funcionamento.js";
 import { reservasApi } from "./reservasApi.js";
 import { notificacoesApi } from "./notificacoesApi.js";
 import { mapCobrancaDb } from "./recebimentosOnline.js";
@@ -106,6 +107,7 @@ export function StoreProvider({ children }) {
   const [extratoBancario, setExtratoBancario] = useState(seedOr([]));
   // Metas comerciais por unidade e ano (receita e clientes novos por mês); a equipe lê, a gestão grava.
   const [metasComerciais, setMetasComerciais] = useState(seedOr([]));
+  const [funcionamentos, setFuncionamentos] = useState(seedOr([]));
   const [fornecedores, setFornecedores] = useState([]);
   const [creditLedger, setCreditLedger] = useState(seedOr([]));
   const [reservas, setReservas] = useState(seedOr(RESERVAS_INIT));
@@ -232,6 +234,7 @@ export function StoreProvider({ children }) {
   useSync("pendenciasTrab", pendenciasTrab);
   useSync("extratoBancario", extratoBancario);
   useSync("metasComerciais", metasComerciais);
+  useSync("funcionamento", funcionamentos);
   useSync("fornecedores", fornecedores);
   // creditLedger NÃO usa app_state: em produção a fonte da verdade é a tabela
   // relacional creditos_ledger (Fase 2 — consumo gravado server-side). Em demo
@@ -416,6 +419,9 @@ export function StoreProvider({ children }) {
       createdAt: r.createdAt || new Date().toISOString(),
       vista: origem !== "app",
     };
+    // Funcionamento da unidade (dia/horário aberto, feriado, recesso).
+    const janela = validarJanela(funcionamentoDe(unidadeId), startAt, endAt);
+    if (!janela.ok) return { ok: false, error: janela.motivo };
     // Conflito validado no STORE (defesa além do modal).
     if (temConflito(nova, reservas, { salaTemBases: (sala?.bases || 0) > 0 })) {
       return { ok: false, error: (sala?.bases || 0) > 0 ? "Essa base já está reservada nesse horário." : "Esse horário já está reservado para este espaço." };
@@ -447,6 +453,8 @@ export function StoreProvider({ children }) {
     const unidadeId = r.unidadeId || sala?.unidadeId;
     let startAt = r.startAt, endAt = r.endAt;
     if (!startAt || !endAt) { const { start, end } = legacyReservaToDateRange(r); startAt = start.toISOString(); endAt = end.toISOString(); }
+    const janela = validarJanela(funcionamentoDe(unidadeId), startAt, endAt);
+    if (!janela.ok) return { ok: false, error: janela.motivo };
     const durHoras = Math.max(1, Math.round((new Date(endAt) - new Date(startAt)) / 3_600_000));
     const valor = r.valor != null ? r.valor : (sala?.valorHora || 0) * (r.dur || durHoras);
     const resp = await reservasApi.criar({
@@ -1068,6 +1076,14 @@ export function StoreProvider({ children }) {
     const novo = { id, unidadeId, ano, receita, clientesNovos, atualizadoEm: new Date().toISOString(), atualizadoPor: meuPerfil?.nome || perfil || "equipe" };
     return ms.some((m) => m.id === id) ? ms.map((m) => (m.id === id ? novo : m)) : [...ms, novo];
   });
+  // --- Funcionamento da unidade (dias/horários abertos e fechamentos) -------------
+  // Sem documento = sem restrição. Quem grava é a gestão (ver ENTIDADES em permissoes.js).
+  const funcionamentoDe = (unidadeId) => funcionamentos.find((f) => f.unidadeId === unidadeId) || null;
+  const salvarFuncionamento = (unidadeId, { dias, fechamentos }) => setFuncionamentos((fs) => {
+    const id = `func_${unidadeId}`;
+    const novo = { id, unidadeId, dias, fechamentos, atualizadoEm: new Date().toISOString(), atualizadoPor: meuPerfil?.nome || perfil || "equipe" };
+    return fs.some((f) => f.id === id) ? fs.map((f) => (f.id === id ? novo : f)) : [...fs, novo];
+  });
   // --- Extrato bancário importado -------------------------------------------
   const extratoDe = (unidadeId) => extratoBancario.filter((m) => m.unidadeId === unidadeId);
   const importarExtrato = (movimentos) => setExtratoBancario((ms) => [...ms, ...movimentos]);
@@ -1686,7 +1702,7 @@ export function StoreProvider({ children }) {
       apply("patrimonio", setPatrimonio); apply("contratos", setContratos);
       apply("correspondencias", setCorrespondencias); apply("pedidos", setPedidos);
       apply("leads", setLeads); apply("eventos", setEventos);
-      apply("planos", setPlanos); apply("recibos", setRecibos); apply("pendenciasTrab", setPendenciasTrab); apply("extratoBancario", setExtratoBancario); apply("metasComerciais", setMetasComerciais);
+      apply("planos", setPlanos); apply("recibos", setRecibos); apply("pendenciasTrab", setPendenciasTrab); apply("extratoBancario", setExtratoBancario); apply("metasComerciais", setMetasComerciais); apply("funcionamento", setFuncionamentos);
       apply("fornecedores", setFornecedores);
       // Docs globais (doc único) — carrega UMA VEZ por carregamento de página.
       // Re-hidratações (refresh de sessão) NÃO recarregam, para não sobrescrever
@@ -1809,6 +1825,7 @@ export function StoreProvider({ children }) {
       planos, planosDe, addPlano, updatePlano, removePlano, contaDaUnidade, unidadeEhParceira,
       recibos, recibosDe, emitirRecibo, removeRecibo, pendenciasTrab, pendenciasTrabDe, salvarPendenciaTrab,
       metasComerciais, metaDe, salvarMeta,
+      funcionamentos, funcionamentoDe, salvarFuncionamento,
       extratoBancario, extratoDe, importarExtrato, conciliarMovimento, desfazerConciliacaoMovimento, ignorarMovimento, reabrirMovimento,
       creditLedger, CREDITO_TIPOS, ledgerDe, saldoCreditos, saldosCliente, concederCreditosPlano, consumirCredito, ajustarCredito, lancarHorasSalaMes,
       configVenda, setConfigVenda,
@@ -1818,7 +1835,7 @@ export function StoreProvider({ children }) {
     // memorizamos o value apenas pelos ESTADOS. Incluir as funções nas deps
     // anularia o useMemo (novo objeto a cada render) — comportamento indesejado.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [unidades, franqueados, usuarios, clientes, salas, produtos, bankAccounts, boletos, contratos, estoque, patrimonio, configFiscal, notasFiscais, cobrancas, planos, recibos, pendenciasTrab, extratoBancario, metasComerciais, creditLedger, configVenda, syncErrors, reservas, leads, crmEtapas, crmOrigens, cobrancaTemplate, eventos, pedidos, correspondencias, contas, lancamentos, fornecedores, catalogo, categorias, activeUnit, viewAs, perfil, meuPerfil, notificacaoPrefs, notificacoesEmail]
+    [unidades, franqueados, usuarios, clientes, salas, produtos, bankAccounts, boletos, contratos, estoque, patrimonio, configFiscal, notasFiscais, cobrancas, planos, recibos, pendenciasTrab, extratoBancario, metasComerciais, funcionamentos, creditLedger, configVenda, syncErrors, reservas, leads, crmEtapas, crmOrigens, cobrancaTemplate, eventos, pedidos, correspondencias, contas, lancamentos, fornecedores, catalogo, categorias, activeUnit, viewAs, perfil, meuPerfil, notificacaoPrefs, notificacoesEmail]
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

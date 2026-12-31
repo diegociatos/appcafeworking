@@ -2,6 +2,9 @@ import { useState, useEffect } from "react";
 import { avisar } from "../lib/dialogos.js";
 import { Plus, CheckCircle2, CalendarOff, AlertCircle, Trash2, Smartphone, DollarSign, Percent, CalendarClock, TrendingUp, LayoutGrid, ChevronLeft, ChevronRight, Link2, Copy, MessageCircle } from "lucide-react";
 import { Card, Badge, Btn, PageHead, Modal, Field, Empty } from "../components/ui.jsx";
+import FuncionamentoModal from "../components/FuncionamentoModal.jsx";
+import { validarJanela, statusDoDia } from "../lib/funcionamento.js";
+import { podeGravarEntidade } from "../lib/permissoes.js";
 import { C, serif, sans, fmt, inp } from "../lib/theme.js";
 import { parseDataAgenda, moverPeriodoAgenda } from "../lib/agendaDatas.js";
 import { HORARIOS, DIAS } from "../lib/data.js";
@@ -152,8 +155,11 @@ function CobrarExcedente({ unidadeId, reservaId, cliente, valor, descricao, pode
 }
 
 export default function Reservas() {
-  const { activeUnit, unidadeAtiva, salasDe, clientesDe, reservas: todasReservas, criarReserva, cancelarReserva, marcarReservasVistas, addLancamento, updateLancamento, perfil } = useStore();
+  const { activeUnit, unidadeAtiva, salasDe, clientesDe, reservas: todasReservas, criarReserva, cancelarReserva, marcarReservasVistas, addLancamento, updateLancamento, perfil, funcionamentoDe, salvarFuncionamento } = useStore();
   const podeCobrar = PERFIS_COBRANCA.has(perfil);
+  const funcionamento = funcionamentoDe(activeUnit);
+  const podeConfigurarFuncionamento = podeGravarEntidade(perfil, "funcionamento", {});
+  const [funcModal, setFuncModal] = useState(false);
   const reservas = todasReservas.filter(naAgenda);
   const [avisoCancelamento, setAvisoCancelamento] = useState(null); // texto após cancelar
   const [diaSel, setDiaSel] = useState(() => (new Date().getDay() + 6) % 7);
@@ -221,9 +227,23 @@ export default function Reservas() {
             <Btn variant="ghost" onClick={() => setModal({})}>
               <Plus size={16} /> Nova reserva
             </Btn>
+            {podeConfigurarFuncionamento && (
+              <Btn variant="ghost" onClick={() => setFuncModal(true)}>
+                <CalendarClock size={16} /> Funcionamento
+              </Btn>
+            )}
           </div>
         }
       />
+      {funcModal && (
+        <FuncionamentoModal unidadeNome={unidadeAtiva?.nome} config={funcionamento} onClose={() => setFuncModal(false)}
+          onSalvar={(cfg) => { salvarFuncionamento(activeUnit, cfg); avisar.sucesso("Funcionamento da unidade salvo."); }} />
+      )}
+      {!statusDoDia(funcionamento, dataISO(dataSel)).aberto && (
+        <div role="status" style={{ display: "flex", alignItems: "center", gap: 8, background: C.amberPale, color: C.amber, borderRadius: 10, padding: "10px 12px", fontSize: 13, marginBottom: 14 }}>
+          <CalendarOff size={16} /> Unidade fechada em {dataSel.toLocaleDateString("pt-BR")}: {statusDoDia(funcionamento, dataISO(dataSel)).motivo}. Novas reservas neste dia ficam bloqueadas.
+        </div>
+      )}
       {avisoCancelamento && (
         <div role="status" aria-live="polite" style={{ position: "relative", display: "flex", gap: 8, alignItems: "flex-start", background: C.greenPale, color: C.green, border: `1px solid ${C.green}44`, borderRadius: 10, padding: "10px 36px 10px 12px", fontSize: 13, marginBottom: 14 }}>
           <CheckCircle2 size={16} style={{ flexShrink: 0, marginTop: 1 }} />
@@ -822,7 +842,7 @@ function NovaReservaModal({ salas, clientes, dataInicial, salaInicial, inicioIni
   });
   const salaSel = salas.find((s) => s.id === f.sala);
   const compart = (salaSel?.bases || 0) > 0; // sala compartilhada → reserva por base
-  const { saldoCreditos, activeUnit, planosDe } = useStore();
+  const { saldoCreditos, activeUnit, planosDe, funcionamentoDe } = useStore();
   const clienteSel = f.modo === "cadastrado" ? clientes.find((c) => c.id === f.clienteId) : null;
   const clienteNome = f.modo === "cadastrado" ? (clienteSel?.nome || "") : f.nome.trim();
   // Prévia do consumo das horas do plano (o servidor recalcula e é quem vale).
@@ -842,7 +862,8 @@ function NovaReservaModal({ salas, clientes, dataInicial, salaInicial, inicioIni
   const livres = bases.filter((n) => !baseOcupada(n)).length;
   const baseConflito = compart && (!f.base || baseOcupada(f.base));
   const motivoOk = f.modo !== "avulso" || f.motivo.trim().length >= 5;
-  const podeSalvar = dataEscolhida && clienteNome && f.sala && !conflito && !baseConflito && motivoOk;
+  const janela = dataEscolhida ? validarJanela(funcionamentoDe(activeUnit), startDate.toISOString(), endDate.toISOString()) : { ok: true };
+  const podeSalvar = dataEscolhida && clienteNome && f.sala && !conflito && !baseConflito && motivoOk && janela.ok;
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const setTempo = (patch) => setF((p) => ({ ...p, ...patch, base: null }));
 
@@ -964,7 +985,11 @@ function NovaReservaModal({ salas, clientes, dataInicial, salaInicial, inicioIni
       )}
       {previa && <AvisoExcedente credito={previa} valorHora={Number(salaSel?.valorHora || 0)} style={{ marginBottom: 12 }} />}
 
-      {!dataEscolhida ? <div role="alert" style={{ color: C.red, marginBottom: 12 }}>Escolha uma data válida para a reserva.</div> : conflito ? (
+      {!dataEscolhida ? <div role="alert" style={{ color: C.red, marginBottom: 12 }}>Escolha uma data válida para a reserva.</div> : !janela.ok ? (
+        <div role="alert" style={{ display: "flex", alignItems: "center", gap: 8, background: C.redPale, color: C.red, borderRadius: 10, padding: "10px 12px", fontSize: 13, marginBottom: 12 }}>
+          <CalendarOff size={16} /> {janela.motivo}
+        </div>
+      ) : conflito ? (
         <div style={{ display: "flex", alignItems: "center", gap: 8, background: C.redPale, color: C.red, borderRadius: 10, padding: "10px 12px", fontSize: 13, marginBottom: 12 }}>
           <AlertCircle size={16} /> Conflito: <b>{salaSel?.nome}</b> já está reservada nesse horário para <b>{conflito.cliente}</b>.
         </div>
