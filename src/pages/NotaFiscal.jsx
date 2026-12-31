@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { avisar } from "../lib/dialogos.js";
 import SelecionarCliente from "../components/SelecionarCliente.jsx";
 import {
   ExternalLink, FileText, Receipt, Plus, Download, XCircle, SlidersHorizontal, CheckCircle2,
@@ -184,7 +185,7 @@ export default function NotaFiscal() {
 
 function imprimirNota(n, unidadeNome) {
   const w = window.open("", "_blank");
-  if (!w) { window.alert("O navegador bloqueou a janela. Libere os pop-ups deste site e tente de novo."); return; }
+  if (!w) { avisar.erro("O navegador bloqueou a janela. Libere os pop-ups deste site e tente de novo."); return; }
   w.document.write(htmlEspelho(n, unidadeNome));
   w.document.close();
   w.focus();

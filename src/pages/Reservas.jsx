@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { avisar } from "../lib/dialogos.js";
 import { Plus, CheckCircle2, CalendarOff, AlertCircle, Trash2, Smartphone, DollarSign, Percent, CalendarClock, TrendingUp, LayoutGrid, ChevronLeft, ChevronRight, Link2, Copy, MessageCircle } from "lucide-react";
 import { Card, Badge, Btn, PageHead, Modal, Field, Empty } from "../components/ui.jsx";
 import { C, serif, sans, fmt, inp } from "../lib/theme.js";
@@ -506,7 +507,7 @@ export default function Reservas() {
           onClose={() => setModal(null)}
           onSave={async (nr) => {
             const res = await criarReserva({ ...nr, cor: C.teal2 });
-            if (!res || res.ok === false) { alert(res?.error || "Não foi possível reservar."); return; }
+            if (!res || res.ok === false) { avisar.erro(res?.error || "Não foi possível reservar."); return; }
             const salaNova = salasUnidade.find((s) => s.id === nr.sala);
             const cadastro = clientesDe(unidadeAtiva?.nome).find((c) => c.id === nr.clienteId) || null;
             setAvisoReserva(res.credito?.excedente > 0

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { confirmar, avisar } from "../../lib/dialogos.js";
 import { ArrowDownRight, ArrowUpRight, Barcode, Check, Download, Edit3, Paperclip, Plus, Printer, Receipt, Search, Trash2 } from "lucide-react";
 import { Card, Badge, Btn, Field, Empty, Modal } from "../../components/ui.jsx";
 import { C, serif, fmt, inp } from "../../lib/theme.js";
@@ -62,8 +63,8 @@ export default function ContasPR({ lancamentos, tipo, contas, nomes, unidadeNome
   const titulo = ehReceber ? "Contas a Receber" : "Contas a Pagar";
   const pessoaRotulo = ehReceber ? "Cliente" : "Fornecedor";
 
-  const excluir = (l) => {
-    if (window.confirm(`Enviar "${l.descricao || l.categoria || "esta conta"}" (${fmt(l.valor)}) para a lixeira?\n\nEla sai das telas, mas pode ser restaurada em Cadastros → Lixeira.`)) onExcluir(l);
+  const excluir = async (l) => {
+    if (await confirmar(`Enviar "${l.descricao || l.categoria || "esta conta"}" (${fmt(l.valor)}) para a lixeira?\n\nEla sai das telas, mas pode ser restaurada em Cadastros → Lixeira.`)) onExcluir(l);
   };
 
   const exportar = async () => {
@@ -78,13 +79,13 @@ export default function ContasPR({ lancamentos, tipo, contas, nomes, unidadeNome
       XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), titulo);
       XLSX.writeFile(wb, `${ehReceber ? "contas-a-receber" : "contas-a-pagar"}-${periodo === "todas" ? "todas" : periodo}.xlsx`);
     } catch {
-      window.alert("Não foi possível gerar o Excel. Tente de novo.");
+      avisar.erro("Não foi possível gerar o Excel. Tente de novo.");
     }
   };
 
   const imprimir = () => {
     const w = window.open("", "_blank");
-    if (!w) { window.alert("O navegador bloqueou a janela de impressão. Libere os pop-ups deste site e tente de novo."); return; }
+    if (!w) { avisar.erro("O navegador bloqueou a janela de impressão. Libere os pop-ups deste site e tente de novo."); return; }
     const e = escapeHtml;
     const corpo = alvo.map((x) => `<tr><td>${e(x.vencimento || "sem data")}</td><td>${e(x.l.descricao || "")}</td><td>${e(x.pessoa)}</td><td>${e(x.l.categoria || "")}</td><td class="v">${e(fmt(x.l.valor))}</td><td class="c"></td></tr>`).join("");
     w.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${e(titulo)}</title><style>

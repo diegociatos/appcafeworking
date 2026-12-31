@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { avisar } from "../lib/dialogos.js";
 import {
   Boxes, Plus, Edit3, Trash2, Minus, AlertTriangle, PackageSearch, Coins,
   ArrowDownUp, ShoppingCart, Coffee, ShoppingBag, Wrench, Store, DollarSign, Search, X,
@@ -284,7 +285,7 @@ function RelatorioMovimentos({ itens, unidadeNome }) {
       XLSX.utils.book_append_sheet(wb, ws2, "Consumo por destino");
       const slug = String(unidadeNome || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, "-");
       XLSX.writeFile(wb, `movimentacoes-estoque${slug ? "-" + slug : ""}.xlsx`);
-    } catch (e) { alert("Não foi possível exportar: " + (e?.message || e)); }
+    } catch (e) { avisar.erro("Não foi possível exportar: " + (e?.message || e)); }
   };
 
   const Cel = ({ children, style }) => <div style={{ fontSize: 12.5, ...style }}>{children}</div>;

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { avisar } from "../../lib/dialogos.js";
 import { AlertTriangle, Download, TrendingUp, Wallet } from "lucide-react";
 import { Card, Badge, Btn, Field, Empty } from "../../components/ui.jsx";
 import { C, serif, fmt, inp } from "../../lib/theme.js";
@@ -53,7 +54,7 @@ export default function FluxoProjetado({ contas, lancamentos, nomes, saldoDaCont
       XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), "Fluxo projetado");
       XLSX.writeFile(wb, `fluxo-projetado-${de}-a-${ate}.xlsx`);
     } catch {
-      window.alert("Não foi possível gerar o Excel. Tente de novo.");
+      avisar.erro("Não foi possível gerar o Excel. Tente de novo.");
     }
   };
 
