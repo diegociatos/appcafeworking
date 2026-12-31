@@ -30,6 +30,7 @@ import { consumoDoPedido, baixarEstoque, cmvDoConsumo } from "./cafeEstoque.js";
 import { lancamentoDoBoleto } from "./faturamento.js";
 import { legacyReservaToDateRange, dateRangeToLegacy, temConflito, TZ } from "./reservas.js";
 import { validarJanela } from "./funcionamento.js";
+import { vincularAoGrupo, desvincularDoGrupo } from "./clientesGrupo.js";
 import { reservasApi } from "./reservasApi.js";
 import { notificacoesApi } from "./notificacoesApi.js";
 import { mapCobrancaDb } from "./recebimentosOnline.js";
@@ -108,6 +109,7 @@ export function StoreProvider({ children }) {
   // Metas comerciais por unidade e ano (receita e clientes novos por mês); a equipe lê, a gestão grava.
   const [metasComerciais, setMetasComerciais] = useState(seedOr([]));
   const [funcionamentos, setFuncionamentos] = useState(seedOr([]));
+  const [gruposEmpresariais, setGruposEmpresariais] = useState(seedOr([]));
   const [fornecedores, setFornecedores] = useState([]);
   const [creditLedger, setCreditLedger] = useState(seedOr([]));
   const [reservas, setReservas] = useState(seedOr(RESERVAS_INIT));
@@ -235,6 +237,7 @@ export function StoreProvider({ children }) {
   useSync("extratoBancario", extratoBancario);
   useSync("metasComerciais", metasComerciais);
   useSync("funcionamento", funcionamentos);
+  useSync("gruposEmpresariais", gruposEmpresariais);
   useSync("fornecedores", fornecedores);
   // creditLedger NÃO usa app_state: em produção a fonte da verdade é a tabela
   // relacional creditos_ledger (Fase 2 — consumo gravado server-side). Em demo
@@ -1084,6 +1087,14 @@ export function StoreProvider({ children }) {
     const novo = { id, unidadeId, dias, fechamentos, atualizadoEm: new Date().toISOString(), atualizadoPor: meuPerfil?.nome || perfil || "equipe" };
     return fs.some((f) => f.id === id) ? fs.map((f) => (f.id === id ? novo : f)) : [...fs, novo];
   });
+  // --- Grupo empresarial: liga clientes do mesmo grupo sem misturar as empresas ----
+  // vincular valida ANTES de gravar (lança erro legível para a tela); nada é apagado dos cadastros.
+  const vincularClienteAoGrupo = (unidadeId, clienteId, { grupoId, novoNome }) => {
+    const novos = vincularAoGrupo(gruposEmpresariais, { unidadeId, clienteId, grupoId, novoNome, agora: new Date().toISOString(), autor: meuPerfil?.nome || perfil || "equipe" });
+    setGruposEmpresariais(novos);
+  };
+  const desvincularClienteDoGrupo = (clienteId) =>
+    setGruposEmpresariais((gs) => desvincularDoGrupo(gs, clienteId, { agora: new Date().toISOString(), autor: meuPerfil?.nome || perfil || "equipe" }));
   // --- Extrato bancário importado -------------------------------------------
   const extratoDe = (unidadeId) => extratoBancario.filter((m) => m.unidadeId === unidadeId);
   const importarExtrato = (movimentos) => setExtratoBancario((ms) => [...ms, ...movimentos]);
@@ -1702,7 +1713,7 @@ export function StoreProvider({ children }) {
       apply("patrimonio", setPatrimonio); apply("contratos", setContratos);
       apply("correspondencias", setCorrespondencias); apply("pedidos", setPedidos);
       apply("leads", setLeads); apply("eventos", setEventos);
-      apply("planos", setPlanos); apply("recibos", setRecibos); apply("pendenciasTrab", setPendenciasTrab); apply("extratoBancario", setExtratoBancario); apply("metasComerciais", setMetasComerciais); apply("funcionamento", setFuncionamentos);
+      apply("planos", setPlanos); apply("recibos", setRecibos); apply("pendenciasTrab", setPendenciasTrab); apply("extratoBancario", setExtratoBancario); apply("metasComerciais", setMetasComerciais); apply("funcionamento", setFuncionamentos); apply("gruposEmpresariais", setGruposEmpresariais);
       apply("fornecedores", setFornecedores);
       // Docs globais (doc único) — carrega UMA VEZ por carregamento de página.
       // Re-hidratações (refresh de sessão) NÃO recarregam, para não sobrescrever
@@ -1826,6 +1837,7 @@ export function StoreProvider({ children }) {
       recibos, recibosDe, emitirRecibo, removeRecibo, pendenciasTrab, pendenciasTrabDe, salvarPendenciaTrab,
       metasComerciais, metaDe, salvarMeta,
       funcionamentos, funcionamentoDe, salvarFuncionamento,
+      gruposEmpresariais, vincularClienteAoGrupo, desvincularClienteDoGrupo,
       extratoBancario, extratoDe, importarExtrato, conciliarMovimento, desfazerConciliacaoMovimento, ignorarMovimento, reabrirMovimento,
       creditLedger, CREDITO_TIPOS, ledgerDe, saldoCreditos, saldosCliente, concederCreditosPlano, consumirCredito, ajustarCredito, lancarHorasSalaMes,
       configVenda, setConfigVenda,
@@ -1835,7 +1847,7 @@ export function StoreProvider({ children }) {
     // memorizamos o value apenas pelos ESTADOS. Incluir as funções nas deps
     // anularia o useMemo (novo objeto a cada render) — comportamento indesejado.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [unidades, franqueados, usuarios, clientes, salas, produtos, bankAccounts, boletos, contratos, estoque, patrimonio, configFiscal, notasFiscais, cobrancas, planos, recibos, pendenciasTrab, extratoBancario, metasComerciais, funcionamentos, creditLedger, configVenda, syncErrors, reservas, leads, crmEtapas, crmOrigens, cobrancaTemplate, eventos, pedidos, correspondencias, contas, lancamentos, fornecedores, catalogo, categorias, activeUnit, viewAs, perfil, meuPerfil, notificacaoPrefs, notificacoesEmail]
+    [unidades, franqueados, usuarios, clientes, salas, produtos, bankAccounts, boletos, contratos, estoque, patrimonio, configFiscal, notasFiscais, cobrancas, planos, recibos, pendenciasTrab, extratoBancario, metasComerciais, funcionamentos, gruposEmpresariais, creditLedger, configVenda, syncErrors, reservas, leads, crmEtapas, crmOrigens, cobrancaTemplate, eventos, pedidos, correspondencias, contas, lancamentos, fornecedores, catalogo, categorias, activeUnit, viewAs, perfil, meuPerfil, notificacaoPrefs, notificacoesEmail]
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

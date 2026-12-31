@@ -95,6 +95,7 @@ export const ENTIDADES = {
   metasComerciais: { leitura: "equipe", escrita: "gestao" }, // metas por unidade e ano
   funcionamento: { leitura: "equipe", escrita: "gestao" }, // dias/horários abertos e fechamentos da unidade
   // operação do dia a dia: toda a equipe
+  gruposEmpresariais: { leitura: "equipe", escrita: "equipe" }, // liga clientes do mesmo grupo (sem misturar as empresas)
   salas: { leitura: "equipe", escrita: "equipe" },
   reservas: { leitura: "equipe", escrita: "equipe" },
   estoque: { leitura: "equipe", escrita: "equipe" },
